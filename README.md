@@ -4,6 +4,20 @@ A self-hosted, private family tree that runs in Docker. Add yourself, your paren
 grandparents, partners, children, siblings, aunts, uncles, cousins and in-laws, with
 photos, dates, places, life events and stories.
 
+![The family tree, with grandparents, aunts, cousins and in-laws around the home person](docs/screenshots/tree-light.png)
+
+<details>
+<summary><b>More screenshots</b> (all from a made-up demo family)</summary>
+
+| | |
+|---|---|
+| **Dark mode**<br>![Tree in dark mode](docs/screenshots/tree-dark.png) | **Details and life timeline**<br>![Details panel with life timeline](docs/screenshots/details-timeline.png) |
+| **How are we related?**<br>![Relationship finder](docs/screenshots/relationship.png) | **People list**<br>![Sortable people table](docs/screenshots/people.png) |
+| **Family map**<br>![Map of births, events and deaths](docs/screenshots/map.png) | **Birthdays and anniversaries**<br>![Upcoming dates](docs/screenshots/dates.png) |
+| **Statistics**<br>![Family statistics](docs/screenshots/stats.png) | **On a phone**<br><img src="docs/screenshots/mobile.png" alt="Tree on a phone" width="260"> |
+
+</details>
+
 ## Run it
 
 ```bash

@@ -873,3 +873,15 @@ button.tag { font-family: inherit; }
 .card.deceased:hover .info,
 .card.deceased.focus .avatar,
 .card.deceased.focus .info { opacity: 1; filter: none; }
+
+/* small phones: the generation bar spans the width with short labels, so the
+   Extended switch is never pushed off screen */
+@media (max-width: 520px) {
+  .dock.left { left: 8px; right: 8px; justify-content: space-between; gap: 0; padding: 4px; }
+  .stepper { padding: 0 2px 0 8px; }
+  .stepper .lbl { font-size: 0; margin-right: 2px; letter-spacing: 0; }
+  .stepper .lbl::after { content: attr(data-short); font-size: 10.5px; letter-spacing: .3px; }
+  .stepper button { width: 28px; height: 28px; }
+  .toggle-pill { padding-left: 8px; padding-right: 8px; gap: 6px; }
+  .toggle-pill .lbl { font-size: 10.5px; letter-spacing: .3px; }
+}
