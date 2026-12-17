@@ -91,8 +91,7 @@ function buildTreeSVG(theme) {
       parts.push(`<clipPath id="av${i}"><circle cx="${cx}" cy="${cy}" r="26"/></clipPath>`);
       parts.push(`<image href="${xmlEsc(p.photo)}" x="${cx - 26}" y="${cy - 26}" width="52" height="52" preserveAspectRatio="xMidYMid slice" clip-path="url(#av${i})"${p.deceased ? ' opacity=".85"' : ''}/>`);
     } else {
-      parts.push(`<circle cx="${cx}" cy="${cy}" r="26" fill="${soft}"/>`);
-      parts.push(`<text x="${cx}" y="${cy + 6.5}" text-anchor="middle" font-family="${serif}" font-size="18" font-weight="700" fill="${col}">${xmlEsc(initials(p).toUpperCase())}</text>`);
+      parts.push(`<g transform="translate(${cx - 26},${cy - 26}) scale(${52 / 64})">${avatarArt(p.gender, isElder(p), soft)}</g>`);
     }
     const tx = 78;
     const textW = CW - tx - 12;

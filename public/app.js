@@ -220,10 +220,10 @@ const isHalfSibling = (a, b) => {
 const gender3 = (p, m, f, n) => (p.gender === 'male' ? m : p.gender === 'female' ? f : n);
 
 function avatarHTML(p) {
-  return p.photo ? `<img src="${esc(p.photo)}" alt="" draggable="false" />` : esc(initials(p).toUpperCase());
+  return p.photo ? `<img src="${esc(p.photo)}" alt="" draggable="false" />` : avatarSVG(p);
 }
 function miniAvatar(p) {
-  return `<span class="mini">${p.photo ? `<img src="${esc(p.photo)}" alt="">` : esc(initials(p).toUpperCase())}</span>`;
+  return `<span class="mini">${p.photo ? `<img src="${esc(p.photo)}" alt="">` : avatarSVG(p)}</span>`;
 }
 
 function toast(msg, type = '', ms = 2600) {
