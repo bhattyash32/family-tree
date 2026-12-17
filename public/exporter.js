@@ -24,16 +24,17 @@ const xmlEsc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;'
 /** cut text to roughly fit a width (no DOM measuring, so it is approximate) */
 function fitText(text, px, charW) {
   const max = Math.floor(px / charW);
-  return text.length > max ? `${text.slice(0, Math.max(1, max - 1)).trimEnd()}…` : text;
+  const letters = typeof Intl.Segmenter === 'function' ? [...new Intl.Segmenter().segment(text)].map((x) => x.segment) : [...text];
+  return letters.length > max ? `${letters.slice(0, Math.max(1, max - 1)).join('').trimEnd()}…` : text;
 }
 
 /** split a name into at most two lines by words (approximate widths, no DOM measuring) */
 function wrapText(text, px, charW) {
   const max = Math.floor(px / charW);
-  if (text.length <= max) return [text];
+  if (textLen(text) <= max) return [text];
   const words = text.split(/\s+/);
   let first = '';
-  while (words.length && (first ? `${first} ${words[0]}` : words[0]).length <= max) first = first ? `${first} ${words.shift()}` : words.shift();
+  while (words.length && textLen(first ? `${first} ${words[0]}` : words[0]) <= max) first = first ? `${first} ${words.shift()}` : words.shift();
   if (!first) first = words.shift();
   return words.length ? [first, fitText(words.join(' '), px, charW)] : [first];
 }
@@ -49,14 +50,15 @@ function buildTreeSVG(theme) {
   const H = Math.ceil(maxY - minY + pad * 2 + head);
   const ox = pad - minX;
   const oy = pad + head - minY + 12;
-  const serif = "'Iowan Old Style','Palatino Linotype',Palatino,Georgia,serif";
-  const sans = "-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Helvetica Neue',sans-serif";
+  const gujarati = "'Noto Sans Gujarati','Gujarati Sangam MN','Gujarati MT','Nirmala UI',Shruti";
+  const serif = `'Iowan Old Style','Palatino Linotype',Palatino,Georgia,${gujarati},serif`;
+  const sans = `-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Helvetica Neue',${gujarati},sans-serif`;
   const focus = P(state.focusId);
 
   const parts = [];
   parts.push(`<rect width="${W}" height="${H}" fill="${c.bg}"/>`);
-  parts.push(`<text x="${pad}" y="${pad + 8}" font-family="${serif}" font-size="26" font-weight="600" fill="${c.ink}">${xmlEsc(focus ? `The family of ${fullName(focus)}` : 'Family Tree')}</text>`);
-  parts.push(`<text x="${pad}" y="${pad + 32}" font-family="${sans}" font-size="13" fill="${c.muted}">${xmlEsc(`${L.nodes.length} people shown · ${new Date().toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' })}`)}</text>`);
+  parts.push(`<text x="${pad}" y="${pad + 8}" font-family="${serif}" font-size="26" font-weight="600" fill="${c.ink}">${xmlEsc(focus ? t('The family of {name}', { name: fullName(focus) }) : t('Family Tree'))}</text>`);
+  parts.push(`<text x="${pad}" y="${pad + 32}" font-family="${sans}" font-size="13" fill="${c.muted}">${xmlEsc(`${t('{n} people shown', { n: num(L.nodes.length) })} · ${prettyDate(todayStr())}`)}</text>`);
   parts.push(`<g transform="translate(${ox},${oy})">`);
   for (const l of L.links) {
     parts.push(`<path d="${l.d}" fill="none" stroke="${c.line}" stroke-width="2" stroke-linecap="round"${l.dashed ? ' stroke-dasharray="6 6"' : ''}/>`);
@@ -76,7 +78,7 @@ function buildTreeSVG(theme) {
     const isFocus = n.id === state.focusId;
     const cx = 12 + 27;
     const cy = CH / 2;
-    const sub = p.occupation || p.birthPlace || '';
+    const sub = nameIn(p, 'occupation') || placeIn(p.birthPlace) || '';
     const rel = relToHome(n.id);
     parts.push(`<g transform="translate(${x},${y})">`);
     // in memory: the card stays solid, its contents fade (matches the screen)
@@ -122,14 +124,14 @@ function buildTreeSVG(theme) {
 
 function ensureTree() {
   if (!lastLayout || !lastLayout.nodes.length) {
-    toast('Add some people first', 'error');
+    toast(t('Add some people first'), 'error');
     return false;
   }
   return true;
 }
 const exportName = (ext) => {
   const f = P(state.focusId);
-  const slug = f ? fullName(f).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') : 'tree';
+  const slug = f ? fullNameEn(f).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') : 'tree';
   return `family-tree-${slug}.${ext}`;
 };
 const currentTheme = () => document.documentElement.dataset.theme || 'light';
@@ -139,7 +141,7 @@ function exportSVG() {
   if (!ensureTree()) return;
   const out = buildTreeSVG(currentTheme());
   download(exportName('svg'), out.svg, 'image/svg+xml');
-  toast('Tree saved as SVG');
+  toast(t('Tree saved as SVG'));
 }
 
 function exportPNG() {
@@ -157,12 +159,12 @@ function exportPNG() {
     ctx.scale(scale, scale);
     ctx.drawImage(img, 0, 0);
     canvas.toBlob((blob) => {
-      if (!blob) return toast('The tree is too large for an image — try SVG instead', 'error');
+      if (!blob) return toast(t('The tree is too large for an image — try SVG instead'), 'error');
       download(exportName('png'), blob);
-      toast('Tree saved as PNG');
+      toast(t('Tree saved as PNG'));
     }, 'image/png');
   };
-  img.onerror = () => toast('Could not create the image', 'error');
+  img.onerror = () => toast(t('Could not create the image'), 'error');
   img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(out.svg)}`;
 }
 

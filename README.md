@@ -58,6 +58,21 @@ Each person can have:
 
 Dates can be exact, month-and-year or year only; the date picker switches between them.
 
+## Gujarati / English
+
+The **ગુજ / EN** button in the top bar switches the whole app (except the map) to Gujarati,
+like the dark-mode button. Each browser remembers its own choice.
+
+- **Names:** each person has optional Gujarati spellings (*In Gujarati* box in the edit form).
+  Left empty, the name is spelled automatically from the English one; **Fill from English**
+  copies that suggestion into the boxes so you can correct it.
+- **Places:** **⋯ → Gujarati place names…** sets how each town is written.
+- **Relationships** use Gujarati kinship words chosen by side of the family: કાકા, મામા, ફોઈ,
+  માસી, ભત્રીજો, ભાણો, સસરા, જેઠ/દિયર and so on. Distant relatives are described as a chain,
+  such as *પિતાના કાકાનો દીકરો*.
+- Dates, ages and counts use Gujarati digits and month names. Exports (PNG, SVG, print) follow
+  the current language; the CSV and GEDCOM files stay in English.
+
 ## Other pages
 
 - **People**: a sortable, searchable table, with filters for living, in memory and

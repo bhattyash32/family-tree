@@ -96,9 +96,20 @@ function applySnapshot(data) {
 }
 
 const P = (id) => state.people[id];
-const fullName = (p) => [p.firstName, p.lastName].filter(Boolean).join(' ') || 'Unnamed';
-const shortName = (p) => p.firstName || fullName(p);
-const initials = (p) => ((p.firstName || '').trim()[0] || '') + ((p.lastName || '').trim()[0] || '') || '?';
+/** name in the current language (Gujarati spelling when the app is in Gujarati) */
+const fullName = (p) => [nameIn(p, 'firstName'), nameIn(p, 'lastName')].filter(Boolean).join(' ') || t('Unnamed');
+const shortName = (p) => nameIn(p, 'firstName') || fullName(p);
+/** always English (map page, CSV, file names) */
+const fullNameEn = (p) => [p.firstName, p.lastName].filter(Boolean).join(' ') || 'Unnamed';
+const shortNameEn = (p) => p.firstName || fullNameEn(p);
+const firstLetter = (s) => {
+  const str = String(s || '').trim();
+  if (!str) return '';
+  return typeof Intl.Segmenter === 'function' ? [...new Intl.Segmenter().segment(str)][0].segment : str[0];
+};
+const initials = (p) => firstLetter(nameIn(p, 'firstName')) + firstLetter(nameIn(p, 'lastName')) || '?';
+/** visible length of a name (a Gujarati letter with its vowel sign counts once) */
+const textLen = (s) => (typeof Intl.Segmenter === 'function' ? [...new Intl.Segmenter().segment(s)].length : s.length);
 const yearOf = (s) => {
   const m = String(s || '').match(/\b(\d{3,4})\b/);
   return m ? Number(m[1]) : null;
@@ -145,11 +156,11 @@ const todayStr = () => {
 function lifespan(p) {
   const b = yearOf(p.birthDate);
   const d = yearOf(p.deathDate);
-  if (b && d) return `${b} – ${d}`;
-  if (b && p.deceased) return `${b} – ?`;
-  if (b) return `Born ${b}`;
-  if (d) return `Died ${d}`;
-  return p.deceased ? 'Deceased' : '';
+  if (b && d) return num(`${b} – ${d}`);
+  if (b && p.deceased) return num(`${b} – ?`);
+  if (b) return t('Born {y}', { y: num(b) });
+  if (d) return t('Died {y}', { y: num(d) });
+  return p.deceased ? t('Deceased') : '';
 }
 
 function ageOf(p) {
@@ -162,14 +173,15 @@ function ageOf(p) {
 function ageText(p) {
   const a = ageOf(p);
   if (a === null) return '';
-  return p.deceased ? `${a} years` : `${a} years old`;
+  return p.deceased ? t('{n} years', { n: num(a) }) : t('{n} years old', { n: num(a) });
 }
 
 function prettyDate(s) {
   if (!s) return '';
   const p = parseDate(s);
   if (!p) return s;
-  if (p.m === null) return String(p.y);
+  if (p.m === null) return num(p.y);
+  if (I18N.gu) return guDigits([p.d, GU_MONTHS[p.m], p.y].filter((x) => x !== null).join(' '));
   const d = new Date(2000, p.m, p.d || 1);
   d.setFullYear(p.y);
   return d.toLocaleDateString(undefined, p.d ? { day: 'numeric', month: 'long', year: 'numeric' } : { month: 'long', year: 'numeric' });
@@ -237,6 +249,12 @@ function download(filename, data, type) {
 
 /** relationship label of `id` relative to the home person ('' when none) */
 function relToHome(id) {
+  const home = state.settings.homeId;
+  if (!home || !P(home) || id === home) return '';
+  return I18N.gu ? relGu(home, id).label : relationship(home, id).label;
+}
+/** always English (CSV) */
+function relToHomeEn(id) {
   const home = state.settings.homeId;
   if (!home || !P(home) || id === home) return '';
   return relationship(home, id).label;
@@ -521,20 +539,21 @@ const cardEls = new Map(); // key -> element
 let lastLayout = null;
 
 function cardHTML(p, role) {
-  const sub = p.occupation || p.birthPlace || '';
+  const sub = nameIn(p, 'occupation') || placeIn(p.birthPlace) || '';
   const rel = relToHome(p.id);
+  const name = fullName(p);
   let quick = '';
   if (role === 'focus') {
-    if (p.parents.filter(P).length < 2) quick += `<button class="quick q-top" data-quick="parent" data-tip="Add parent">${ICON.plus}</button>`;
-    quick += `<button class="quick q-right" data-quick="spouse" data-tip="Add partner">${ICON.plus}</button>`;
-    quick += `<button class="quick q-bottom" data-quick="child" data-tip="Add child">${ICON.plus}</button>`;
+    if (p.parents.filter(P).length < 2) quick += `<button class="quick q-top" data-quick="parent" data-tip="${esc(t('Add parent'))}">${ICON.plus}</button>`;
+    quick += `<button class="quick q-right" data-quick="spouse" data-tip="${esc(t('Add partner'))}">${ICON.plus}</button>`;
+    quick += `<button class="quick q-bottom" data-quick="child" data-tip="${esc(t('Add child'))}">${ICON.plus}</button>`;
   }
   return `
-    <span class="home-badge" title="Home person">${ICON.home}</span>
+    <span class="home-badge" title="${esc(t('Home person'))}">${ICON.home}</span>
     ${rel ? `<span class="rel-pill" title="${esc(capFirst(rel))}">${esc(capFirst(rel))}</span>` : ''}
     <div class="avatar">${avatarHTML(p)}</div>
     <div class="info">
-      <div class="name${fullName(p).length > 17 ? ' wrapped' : ''}" title="${esc(fullName(p))}">${esc(fullName(p))}</div>
+      <div class="name${textLen(name) > 17 ? ' wrapped' : ''}" title="${esc(name)}">${esc(name)}</div>
       <div class="dates">${esc(lifespan(p)) || '&nbsp;'}</div>
       ${sub ? `<div class="meta">${esc(sub)}</div>` : ''}
     </div>
@@ -548,9 +567,9 @@ function render({ animate = true } = {}) {
   $('#empty').hidden = has;
   $('#genDock').hidden = !has;
   $('.dock.right').hidden = !has;
-  $('#count').textContent = n ? `${n} ${n === 1 ? 'person' : 'people'}` : 'Start your story';
-  $('#upVal').textContent = state.up;
-  $('#downVal').textContent = state.down;
+  $('#count').textContent = n ? t(n === 1 ? '{n} person' : '{n} people', { n: num(n) }) : t('Start your story');
+  $('#upVal').textContent = num(state.up);
+  $('#downVal').textContent = num(state.down);
   $('#extBtn').setAttribute('aria-pressed', String(state.extended));
 
   const L = computeLayout();
@@ -759,15 +778,17 @@ function endPointer(e) {
 window.addEventListener('pointerup', endPointer);
 window.addEventListener('pointercancel', endPointer);
 
+/** a notched mouse wheel (big whole steps), as opposed to a trackpad's smooth deltas */
+const isMouseWheel = (e) => e.deltaMode !== 0 || (e.deltaX === 0 && Number.isInteger(e.deltaY) && Math.abs(e.deltaY) >= 50);
+/** one wheel notch = one gentle step; trackpad pinch follows the fingers */
+const wheelZoomFactor = (e) => (isMouseWheel(e) ? Math.exp(-Math.sign(e.deltaY) * 0.12) : Math.exp(-e.deltaY * 0.01));
+
 viewport.addEventListener(
   'wheel',
   (e) => {
     e.preventDefault();
-    const mouseWheel = e.deltaMode !== 0 || (e.deltaX === 0 && Number.isInteger(e.deltaY) && Math.abs(e.deltaY) >= 50);
-    if (e.ctrlKey || e.metaKey) {
-      zoomAt(Math.exp(-e.deltaY * 0.01), e.clientX, e.clientY);
-    } else if (mouseWheel) {
-      zoomAt(Math.exp(-Math.sign(e.deltaY) * 0.12), e.clientX, e.clientY);
+    if (e.ctrlKey || e.metaKey || isMouseWheel(e)) {
+      zoomAt(wheelZoomFactor(e), e.clientX, e.clientY);
     } else {
       state.view.x -= e.deltaX;
       state.view.y -= e.deltaY;
@@ -776,15 +797,36 @@ viewport.addEventListener(
   },
   { passive: false },
 );
-// Safari trackpad pinch
+/*
+ * Ctrl/⌘ + wheel and trackpad pinch anywhere else (top bar, details panel, docks, other pages)
+ * would zoom the whole web page. Never let them: on the tree they zoom the tree instead.
+ */
+window.addEventListener(
+  'wheel',
+  (e) => {
+    if (!(e.ctrlKey || e.metaKey) || viewport.contains(e.target)) return;
+    e.preventDefault();
+    if (state.page === 'tree' && !e.target.closest('.modal-backdrop')) zoomAt(wheelZoomFactor(e), e.clientX, e.clientY);
+  },
+  { passive: false, capture: true },
+);
+// Ctrl/⌘ + plus / minus / 0 zoom the tree too, instead of the page
+window.addEventListener('keydown', (e) => {
+  if (!(e.ctrlKey || e.metaKey) || e.altKey || state.page !== 'tree') return;
+  if (!['=', '+', '-', '_', '0'].includes(e.key)) return;
+  e.preventDefault();
+  if (e.key === '0') return centerOn(state.focusId, true, 1);
+  zoomAt(e.key === '-' || e.key === '_' ? 0.8 : 1.25, innerWidth / 2, innerHeight / 2, true);
+});
+// Safari trackpad pinch (Safari sends gesture events instead of ctrl + wheel)
 let gestureK = 1;
-viewport.addEventListener('gesturestart', (e) => {
+document.addEventListener('gesturestart', (e) => {
   e.preventDefault();
   gestureK = state.view.k;
 });
-viewport.addEventListener('gesturechange', (e) => {
+document.addEventListener('gesturechange', (e) => {
   e.preventDefault();
-  zoomAt((gestureK * e.scale) / state.view.k, e.clientX, e.clientY);
+  if (state.page === 'tree') zoomAt((gestureK * e.scale) / state.view.k, e.clientX, e.clientY);
 });
 
 $('#zoomIn').onclick = () => zoomAt(1.25, innerWidth / 2, innerHeight / 2, true);
@@ -881,7 +923,7 @@ $('#extBtn').onclick = () => {
   state.extended = !state.extended;
   saveGen();
   render();
-  toast(state.extended ? 'Showing aunts, uncles, cousins and in-laws' : 'Showing direct family only');
+  toast(state.extended ? t('Showing aunts, uncles, cousins and in-laws') : t('Showing direct family only'));
 };
 
 /* ---------------------------------------------------------------- panel */
@@ -890,17 +932,17 @@ function chipHTML(id, { removable = false, note = '' } = {}) {
   const p = P(id);
   if (!p) return '';
   return `<button type="button" class="person-chip ${p.gender || ''}" data-goto="${esc(id)}">
-    ${miniAvatar(p)}${esc(fullName(p))}${note ? `<em class="chip-note">${esc(note)}</em>` : ''}${removable ? `<span class="x" data-remove="${esc(id)}" aria-label="Remove">×</span>` : ''}
+    ${miniAvatar(p)}${esc(fullName(p))}${note ? `<em class="chip-note">${esc(note)}</em>` : ''}${removable ? `<span class="x" data-remove="${esc(id)}" aria-label="×">×</span>` : ''}
   </button>`;
 }
 
 function partnerSummary(id, s) {
   const info = (P(id).partnerInfo || {})[s] || {};
   const type = info.type || 'married';
-  const bits = [PARTNER_TYPES[type] || 'Married'];
+  const bits = [t(PARTNER_TYPES[type] || 'Married')];
   if (info.date) bits.push(prettyDate(info.date));
-  if (info.place) bits.push(info.place);
-  if (endedType(type) && info.endDate) bits.push(`ended ${prettyDate(info.endDate)}`);
+  if (info.place) bits.push(placeIn(info.place));
+  if (endedType(type) && info.endDate) bits.push(t('ended {date}', { date: prettyDate(info.endDate) }));
   return bits.join(' · ');
 }
 
@@ -908,33 +950,33 @@ function timelineItems(id) {
   const p = P(id);
   const items = [];
   const add = (date, icon, title, sub, kind) => items.push({ date: date || '', icon, title, sub: sub || '', kind });
-  if (p.birthDate || p.birthPlace) add(p.birthDate, '👶', 'Born', p.birthPlace, 'birth');
+  if (p.birthDate || p.birthPlace) add(p.birthDate, '👶', t('Born'), placeIn(p.birthPlace), 'birth');
   for (const e of p.events || []) {
-    const t = EVENT_TYPES[e.type] || EVENT_TYPES.other;
-    add(e.date, t.icon, e.description || t.label, [e.description ? t.label : '', e.place].filter(Boolean).join(' · '), 'event');
+    const et = EVENT_TYPES[e.type] || EVENT_TYPES.other;
+    add(e.date, et.icon, e.description || t(et.label), [e.description ? t(et.label) : '', placeIn(e.place)].filter(Boolean).join(' · '), 'event');
   }
   for (const s of spousesOf(id)) {
     const info = p.partnerInfo[s] || {};
     const name = fullName(P(s));
-    const verb = info.type === 'engaged' ? 'Engaged to' : info.type === 'partner' ? 'Together with' : 'Married';
-    if (info.date) add(info.date, info.type === 'engaged' ? '💍' : '💒', `${verb} ${name}`, info.place, 'family');
-    if (endedType(info.type) && info.endDate) add(info.endDate, '💔', `${info.type === 'divorced' ? 'Divorced from' : 'Separated from'} ${name}`, '', 'family');
+    const verb = info.type === 'engaged' ? 'Engaged to {name}' : info.type === 'partner' ? 'Together with {name}' : 'Married {name}';
+    if (info.date) add(info.date, info.type === 'engaged' ? '💍' : '💒', t(verb, { name }), placeIn(info.place), 'family');
+    if (endedType(info.type) && info.endDate) add(info.endDate, '💔', t(info.type === 'divorced' ? 'Divorced from {name}' : 'Separated from {name}', { name }), '', 'family');
     if (!endedType(info.type) && P(s).deathDate && (!p.deathDate || dateKey(P(s).deathDate) <= dateKey(p.deathDate))) {
-      add(P(s).deathDate, '🕯️', `${capFirst(gender3(P(s), 'husband', 'wife', 'partner'))} ${shortName(P(s))} died`, '', 'loss');
+      add(P(s).deathDate, '🕯️', capFirst(t('{rel} {name} died', { rel: t(gender3(P(s), 'husband', 'wife', 'partner')), name: shortName(P(s)) })), '', 'loss');
     }
   }
   for (const c of childrenOf(id)) {
     const C = P(c);
-    if (C.birthDate) add(C.birthDate, '🍼', `${capFirst(gender3(C, 'son', 'daughter', 'child'))} ${shortName(C)} born`, C.birthPlace, 'family');
+    if (C.birthDate) add(C.birthDate, '🍼', capFirst(t('{rel} {name} born', { rel: t(gender3(C, 'son', 'daughter', 'child')), name: shortName(C) })), placeIn(C.birthPlace), 'family');
   }
   const born = dateKey(p.birthDate);
   for (const par of parentsOf(id)) {
     const Q = P(par);
     if (Q.deathDate && (!born || dateKey(Q.deathDate) >= born) && (!p.deathDate || dateKey(Q.deathDate) <= dateKey(p.deathDate))) {
-      add(Q.deathDate, '🕯️', `${capFirst(gender3(Q, 'father', 'mother', 'parent'))} ${shortName(Q)} died`, '', 'loss');
+      add(Q.deathDate, '🕯️', capFirst(t('{rel} {name} died', { rel: t(gender3(Q, 'father', 'mother', 'parent')), name: shortName(Q) })), '', 'loss');
     }
   }
-  if (p.deceased) add(p.deathDate, '🕊️', 'Died', p.deathPlace, 'death');
+  if (p.deceased) add(p.deathDate, '🕊️', t('Died'), placeIn(p.deathPlace), 'death');
   const rank = { birth: 0, death: 2 };
   return items
     .map((it) => ({ ...it, key: dateKey(it.date), age: it.date && p.birthDate && it.kind !== 'birth' ? yearsBetween(p.birthDate, it.date) : null }))
@@ -954,7 +996,7 @@ function timelineHTML(id) {
       (it) => `<li class="t-item k-${it.kind}">
         <span class="t-dot">${it.icon}</span>
         <div class="t-body">
-          <div class="t-date">${esc(prettyDate(it.date) || 'Date unknown')}${it.age !== null && it.age >= 0 ? ` · age ${it.age}` : ''}</div>
+          <div class="t-date">${esc(prettyDate(it.date) || t('Date unknown'))}${it.age !== null && it.age >= 0 ? esc(t(' · age {n}', { n: num(it.age) })) : ''}</div>
           <div class="t-title">${esc(it.title)}</div>
           ${it.sub ? `<div class="t-sub">${esc(it.sub)}</div>` : ''}
         </div>
@@ -974,71 +1016,71 @@ function showPanel(id) {
   const isHome = home === id;
 
   const facts = [];
-  const born = [prettyDate(p.birthDate), p.birthPlace].filter(Boolean).join(' · ');
-  if (born) facts.push(['Born', born]);
+  const born = [prettyDate(p.birthDate), placeIn(p.birthPlace)].filter(Boolean).join(' · ');
+  if (born) facts.push([t('Born'), born]);
   if (p.deceased) {
-    const died = [prettyDate(p.deathDate), p.deathPlace].filter(Boolean).join(' · ');
-    facts.push(['Died', died || 'Date unknown']);
+    const died = [prettyDate(p.deathDate), placeIn(p.deathPlace)].filter(Boolean).join(' · ');
+    facts.push([t('Died'), died || t('Date unknown')]);
   }
   const age = ageText(p);
-  if (age) facts.push([p.deceased ? 'Lived' : 'Age', age]);
-  if (p.occupation) facts.push(['Occupation', p.occupation]);
-  if (p.birthName && p.birthName !== p.lastName) facts.push(['Born as', `${p.firstName || ''} ${p.birthName}`.trim()]);
+  if (age) facts.push([p.deceased ? t('Lived') : t('Age'), age]);
+  if (p.occupation) facts.push([t('Occupation'), nameIn(p, 'occupation')]);
+  if (p.birthName && p.birthName !== p.lastName) facts.push([t('Born as'), `${nameIn(p, 'firstName')} ${nameIn(p, 'birthName')}`.trim()]);
 
   const chips = (ids, note) => ids.map((x) => chipHTML(x, { note: note ? note(x) : '' })).join('');
   const group = (label, html) => (html ? `<div class="rel-group"><div class="rel-label">${label}</div><div class="rel-list">${html}</div></div>` : '');
   const partnersHTML = spouses.length
-    ? `<div class="rel-group"><div class="rel-label">${spouses.length > 1 ? 'Partners' : 'Partner'}</div>${spouses
+    ? `<div class="rel-group"><div class="rel-label">${spouses.length > 1 ? t('Partners') : t('Partner')}</div>${spouses
         .map((s) => `<div class="partner-line">${chipHTML(s)}<span class="partner-meta">${esc(partnerSummary(id, s))}</span></div>`)
         .join('')}</div>`
     : '';
   const familyHTML =
-    group('Parents', chips(parents, (x) => (p.parentTypes[x] && p.parentTypes[x] !== 'birth' ? PARENT_TYPES[p.parentTypes[x]] : ''))) +
+    group(t('Parents'), chips(parents, (x) => (p.parentTypes[x] && p.parentTypes[x] !== 'birth' ? t(PARENT_TYPES[p.parentTypes[x]]) : ''))) +
     partnersHTML +
-    group('Children', chips(kids, (x) => {
-      const t = (P(x).parentTypes || {})[id];
-      return t && t !== 'birth' ? PARENT_TYPES[t] : '';
+    group(t('Children'), chips(kids, (x) => {
+      const pt = (P(x).parentTypes || {})[id];
+      return pt && pt !== 'birth' ? t(PARENT_TYPES[pt]) : '';
     })) +
-    group('Siblings', chips(sibs, (x) => (isHalfSibling(id, x) ? 'half' : '')));
+    group(t('Siblings'), chips(sibs, (x) => (isHalfSibling(id, x) ? t('half') : '')));
 
   let relTag = '';
   if (home && P(home) && !isHome) {
-    const r = relationship(home, id);
-    relTag = r.label
-      ? `<button class="tag rel" data-act="relate" title="How are they related?">${ICON.link}${esc(shortName(P(home)))}'s ${esc(r.label)}</button>`
-      : `<button class="tag" data-act="relate">Not linked to ${esc(shortName(P(home)))}</button>`;
+    const phrase = relPhrase(shortName(P(home)), home, id);
+    relTag = phrase
+      ? `<button class="tag rel" data-act="relate" title="${esc(t('How are they related?'))}">${ICON.link}${esc(phrase)}</button>`
+      : `<button class="tag" data-act="relate">${esc(t('Not linked to {name}', { name: shortName(P(home)) }))}</button>`;
   }
-  const genderLabel = { male: 'Male', female: 'Female', other: 'Other' }[p.gender];
+  const genderLabel = { male: t('Male'), female: t('Female'), other: t('Other') }[p.gender];
   const timeline = timelineHTML(id);
 
   $('#panelBody').innerHTML = `
     <div class="p-hero ${p.gender || ''}">
       <div class="avatar">${avatarHTML(p)}</div>
       <h2>${esc(fullName(p))}</h2>
-      ${p.nickname ? `<div class="aka">“${esc(p.nickname)}”</div>` : ''}
+      ${p.nickname ? `<div class="aka">“${esc(nameIn(p, 'nickname'))}”</div>` : ''}
       ${lifespan(p) ? `<div class="life">${esc(lifespan(p))}</div>` : ''}
       <div class="tags">
-        ${isHome ? `<span class="tag home">Home person</span>` : ''}
+        ${isHome ? `<span class="tag home">${t('Home person')}</span>` : ''}
         ${relTag}
         ${genderLabel ? `<span class="tag">${genderLabel}</span>` : ''}
-        ${p.deceased ? `<span class="tag">In memory</span>` : ''}
+        ${p.deceased ? `<span class="tag">${t('In memory')}</span>` : ''}
       </div>
     </div>
     <div class="p-actions">
-      <button data-act="parent" ${parents.length >= 2 ? 'disabled title="Already has two parents"' : ''}>${ICON.parent}Parent</button>
-      <button data-act="spouse">${ICON.partner}Partner</button>
-      <button data-act="child">${ICON.child}Child</button>
-      <button data-act="sibling" ${parents.length ? '' : 'disabled title="Add a parent first"'}>${ICON.sibling}Sibling</button>
+      <button data-act="parent" ${parents.length >= 2 ? `disabled title="${esc(t('Already has two parents'))}"` : ''}>${ICON.parent}${t('Parent')}</button>
+      <button data-act="spouse">${ICON.partner}${t('Partner')}</button>
+      <button data-act="child">${ICON.child}${t('Child')}</button>
+      <button data-act="sibling" ${parents.length ? '' : `disabled title="${esc(t('Add a parent first'))}"`}>${ICON.sibling}${t('Sibling')}</button>
     </div>
-    ${facts.length ? `<div class="p-section"><h3>About</h3><dl class="facts">${facts.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join('')}</dl></div>` : ''}
-    ${p.notes ? `<div class="p-section"><h3>Story &amp; notes</h3><p class="notes">${esc(p.notes)}</p></div>` : ''}
-    ${timeline ? `<div class="p-section"><h3>Life timeline</h3>${timeline}</div>` : ''}
-    ${familyHTML ? `<div class="p-section"><h3>Family</h3>${familyHTML}</div>` : ''}
+    ${facts.length ? `<div class="p-section"><h3>${t('About')}</h3><dl class="facts">${facts.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join('')}</dl></div>` : ''}
+    ${p.notes ? `<div class="p-section"><h3>${esc(t('Story & notes'))}</h3><p class="notes">${esc(p.notes)}</p></div>` : ''}
+    ${timeline ? `<div class="p-section"><h3>${t('Life timeline')}</h3>${timeline}</div>` : ''}
+    ${familyHTML ? `<div class="p-section"><h3>${t('Family')}</h3>${familyHTML}</div>` : ''}
     <div class="p-footer">
-      <button class="btn ghost danger-text" data-act="delete">${ICON.trash}Delete</button>
+      <button class="btn ghost danger-text" data-act="delete">${ICON.trash}${t('Delete')}</button>
       <div style="display:flex;gap:6px">
-        ${isHome ? '' : `<button class="btn ghost" data-act="home">${ICON.home}Set as home</button>`}
-        <button class="btn primary" data-act="edit">${ICON.edit}Edit</button>
+        ${isHome ? '' : `<button class="btn ghost" data-act="home">${ICON.home}${t('Set as home')}</button>`}
+        <button class="btn primary" data-act="edit">${ICON.edit}${t('Edit')}</button>
       </div>
     </div>`;
   $('#panelBody').dataset.id = id;
@@ -1065,7 +1107,7 @@ $('#panelBody').addEventListener('click', async (e) => {
   if (act === 'relate') return openRelate(state.settings.homeId, id);
   if (act === 'home') {
     applySnapshot(await api('PUT', '/api/settings', { homeId: id }));
-    toast(`${fullName(P(id))} is now the home person`);
+    toast(t('{name} is now the home person', { name: fullName(P(id)) }));
     render();
     return showPanel(id);
   }
@@ -1075,15 +1117,15 @@ $('#panelBody').addEventListener('click', async (e) => {
 async function deletePerson(id) {
   const p = P(id);
   const ok = await confirmDialog(
-    `Delete ${fullName(p)}?`,
-    'They will be removed from the tree and unlinked from their parents, partners and children. Their relatives stay in the tree. This cannot be undone (unless you have an exported backup).',
-    'Delete',
+    t('Delete {name}?', { name: fullName(p) }),
+    t('They will be removed from the tree and unlinked from their parents, partners and children. Their relatives stay in the tree. This cannot be undone (unless you have an exported backup).'),
+    t('Delete'),
   );
   if (!ok) return;
   try {
     const next = parentsOf(id)[0] || spousesOf(id)[0] || childrenOf(id)[0] || siblingsOf(id)[0];
     applySnapshot(await api('DELETE', `/api/people/${encodeURIComponent(id)}`));
-    toast(`${fullName(p)} was removed`);
+    toast(t('{name} was removed', { name: fullName(p) }));
     const target = (next && P(next) && next) || state.settings.homeId || Object.keys(state.people)[0];
     if (target) setFocus(target, { openPanel: state.panelOpen });
     else {
@@ -1108,7 +1150,7 @@ function personSelectOptions(selected) {
 
 function openRelate(a, b) {
   const ids = Object.keys(state.people);
-  if (ids.length < 2) return toast('Add at least two people first');
+  if (ids.length < 2) return toast(t('Add at least two people first'));
   a = P(a) ? a : state.settings.homeId || ids[0];
   b = P(b) && b !== a ? b : state.focusId !== a && P(state.focusId) ? state.focusId : ids.find((x) => x !== a);
   $('#relA').innerHTML = personSelectOptions(a);
@@ -1122,32 +1164,43 @@ function renderRelate() {
   const b = $('#relB').value;
   const out = $('#relResult');
   if (a === b) {
-    out.innerHTML = `<p class="rel-none">Pick two different people.</p>`;
+    out.innerHTML = `<p class="rel-none">${t('Pick two different people.')}</p>`;
     return;
   }
   const r = relationship(a, b);
   const A = P(a);
   const B = P(b);
   if (r.kind === 'none') {
-    out.innerHTML = `<div class="rel-answer"><p class="rel-none">${esc(fullName(B))} and ${esc(fullName(A))} aren't connected in the tree yet.</p></div>`;
+    out.innerHTML = `<div class="rel-answer"><p class="rel-none">${esc(t("{b} and {a} aren't connected in the tree yet.", { b: fullName(B), a: fullName(A) }))}</p></div>`;
     return;
   }
   const reverse = relationship(b, a);
-  const step = (from, to) => `<span class="rel-step">${esc(stepWord(from, to))}</span>`;
+  const step = (from, to) => `<span class="rel-step">${esc(I18N.gu ? stepWordGu(from, to) : stepWord(from, to))}</span>`;
   const pathHTML = r.path
     .map((id, i) => {
       const card = `<button type="button" class="rel-node ${P(id).gender || ''}${id === r.lca ? ' lca' : ''}" data-goto="${esc(id)}">
           ${miniAvatar(P(id))}<span class="rn-name">${esc(fullName(P(id)))}</span>
-          ${id === r.lca ? '<span class="rn-tag">common ancestor</span>' : ''}
+          ${id === r.lca ? `<span class="rn-tag">${t('common ancestor')}</span>` : ''}
         </button>`;
       return i === 0 ? card : `<span class="rel-arrow">${step(r.path[i - 1], id)}<svg viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span>${card}`;
     })
     .join('');
-  out.innerHTML = `
-    <div class="rel-answer">
+  let answer;
+  if (I18N.gu) {
+    const g = relGu(a, b);
+    const rv = relGu(b, a);
+    answer = `
+      <div class="rel-sentence"><strong>${esc(fullName(B))}</strong> એ ${esc(shortName(A))}${g.own}</div>
+      <div class="rel-big">${esc(g.label)} છે</div>
+      ${rv.label ? `<div class="rel-reverse">અને ${esc(shortName(A))} એ ${esc(shortName(B))}${rv.own} ${esc(rv.label)} છે</div>` : ''}`;
+  } else {
+    answer = `
       <div class="rel-sentence"><strong>${esc(fullName(B))}</strong> is ${esc(shortName(A))}'s</div>
       <div class="rel-big">${esc(r.label)}</div>
-      ${reverse.label ? `<div class="rel-reverse">and ${esc(shortName(A))} is ${esc(shortName(B))}'s ${esc(reverse.label)}</div>` : ''}
+      ${reverse.label ? `<div class="rel-reverse">and ${esc(shortName(A))} is ${esc(shortName(B))}'s ${esc(reverse.label)}</div>` : ''}`;
+  }
+  out.innerHTML = `
+    <div class="rel-answer">${answer}
     </div>
     <div class="rel-path-wrap"><div class="rel-path">${pathHTML}</div></div>`;
 }
@@ -1179,11 +1232,11 @@ function quickAdd(kind, id) {
   const p = P(id);
   if (kind === 'parent') {
     const ps = parentsOf(id);
-    if (ps.length >= 2) return toast('This person already has two parents');
+    if (ps.length >= 2) return toast(t('This person already has two parents'));
     const other = ps[0] ? P(ps[0]) : null;
     const gender = other ? (other.gender === 'male' ? 'female' : other.gender === 'female' ? 'male' : '') : 'male';
     return openForm({
-      title: `Add a parent of ${fullName(p)}`,
+      title: t('Add a parent of {name}', { name: fullName(p) }),
       preset: { gender, lastName: gender === 'male' ? p.birthName || p.lastName : '', spouses: other ? [other.id] : [] },
       after: async (np) => {
         const cur = P(id);
@@ -1199,7 +1252,7 @@ function quickAdd(kind, id) {
   }
   if (kind === 'spouse') {
     return openForm({
-      title: `Add a partner of ${fullName(p)}`,
+      title: t('Add a partner of {name}', { name: fullName(p) }),
       preset: { gender: p.gender === 'male' ? 'female' : p.gender === 'female' ? 'male' : '', spouses: [id] },
       focusAfter: id,
     });
@@ -1210,14 +1263,14 @@ function quickAdd(kind, id) {
     if (sp.length === 1) parents.push(sp[0]);
     const father = parents.map(P).find((x) => x.gender === 'male');
     return openForm({
-      title: `Add a child of ${fullName(p)}`,
+      title: t('Add a child of {name}', { name: fullName(p) }),
       preset: { parents, lastName: (father || p).lastName },
       focusAfter: id,
     });
   }
   if (kind === 'sibling') {
     return openForm({
-      title: `Add a sibling of ${fullName(p)}`,
+      title: t('Add a sibling of {name}', { name: fullName(p) }),
       preset: { parents: [...p.parents], parentTypes: { ...p.parentTypes }, lastName: p.lastName },
       focusAfter: id,
     });
@@ -1237,7 +1290,7 @@ function personOptions(excludeId, selected) {
     .filter((p) => p.id !== excludeId)
     .sort((a, b) => fullName(a).localeCompare(fullName(b)));
   return (
-    `<option value="">— None —</option>` +
+    `<option value="">${t('— None —')}</option>` +
     list
       .map((p) => {
         const ls = lifespan(p);
@@ -1248,7 +1301,7 @@ function personOptions(excludeId, selected) {
 }
 const typeOptions = (map, selected) =>
   Object.entries(map)
-    .map(([k, v]) => `<option value="${k}" ${k === selected ? 'selected' : ''}>${esc(v)}</option>`)
+    .map(([k, v]) => `<option value="${k}" ${k === selected ? 'selected' : ''}>${esc(t(v))}</option>`)
     .join('');
 
 function renderPartnerRows() {
@@ -1258,15 +1311,15 @@ function renderPartnerRows() {
     const row = document.createElement('div');
     row.className = 'partner-row';
     row.innerHTML = `
-      <div class="pr-head">${chipHTML(pr.id)}<button type="button" class="icon-btn sm" data-remove-partner title="Unlink partner">${ICON.x}</button></div>
+      <div class="pr-head">${chipHTML(pr.id)}<button type="button" class="icon-btn sm" data-remove-partner title="${esc(t('Unlink partner'))}">${ICON.x}</button></div>
       <div class="pr-grid">
-        <label class="field"><span>Relationship</span><select data-k="type">${typeOptions(PARTNER_TYPES, pr.type)}</select></label>
-        <div class="field"><span>${pr.type === 'engaged' ? 'Engaged on' : pr.type === 'partner' ? 'Together since' : 'Wedding date'}</span><div class="slot-date"></div></div>
-        <label class="field"><span>Place</span><input data-k="place" value="${esc(pr.place)}" placeholder="Town, country" autocomplete="off" /></label>
-        <div class="field" ${endedType(pr.type) ? '' : 'hidden'}><span>${pr.type === 'divorced' ? 'Divorced on' : 'Separated on'}</span><div class="slot-end"></div></div>
+        <label class="field"><span>${t('Relationship')}</span><select data-k="type">${typeOptions(PARTNER_TYPES, pr.type)}</select></label>
+        <div class="field"><span>${t(pr.type === 'engaged' ? 'Engaged on' : pr.type === 'partner' ? 'Together since' : 'Wedding date')}</span><div class="slot-date"></div></div>
+        <label class="field"><span>${t('Place')}</span><input data-k="place" value="${esc(pr.place)}" placeholder="${esc(t('Town, country'))}" autocomplete="off" /></label>
+        <div class="field" ${endedType(pr.type) ? '' : 'hidden'}><span>${t(pr.type === 'divorced' ? 'Divorced on' : 'Separated on')}</span><div class="slot-end"></div></div>
       </div>`;
-    row.querySelector('.slot-date').replaceWith(makeDateField(pr.date, 'Pick a date', (v) => (pr.date = v)));
-    row.querySelector('.slot-end').replaceWith(makeDateField(pr.endDate, 'Pick a date', (v) => (pr.endDate = v)));
+    row.querySelector('.slot-date').replaceWith(makeDateField(pr.date, t('Pick a date'), (v) => (pr.date = v)));
+    row.querySelector('.slot-end').replaceWith(makeDateField(pr.endDate, t('Pick a date'), (v) => (pr.endDate = v)));
     row.querySelector('[data-k="type"]').addEventListener('change', (e) => {
       pr.type = e.target.value;
       renderPartnerRows();
@@ -1284,25 +1337,25 @@ function renderPartnerRows() {
     .filter((p) => !taken.has(p.id))
     .sort((a, b) => fullName(a).localeCompare(fullName(b)));
   $('#spouseAdd').innerHTML =
-    `<option value="">+ Link a partner…</option>` + opts.map((p) => `<option value="${esc(p.id)}">${esc(fullName(p))}</option>`).join('');
+    `<option value="">${t('+ Link a partner…')}</option>` + opts.map((p) => `<option value="${esc(p.id)}">${esc(fullName(p))}</option>`).join('');
   $('#spouseAdd').hidden = !opts.length;
 }
 
 function renderEventRows() {
   const wrap = $('#eventRows');
-  wrap.innerHTML = formEvents.length ? '' : '<p class="muted-note">Schooling, jobs, moves, migrations, military service, awards… they appear on the life timeline and the map.</p>';
+  wrap.innerHTML = formEvents.length ? '' : `<p class="muted-note">${t('Schooling, jobs, moves, migrations, military service, awards… they appear on the life timeline and the map.')}</p>`;
   for (const ev of formEvents) {
     const row = document.createElement('div');
     row.className = 'event-row';
     row.innerHTML = `
-      <select data-k="type" aria-label="Event type">${Object.entries(EVENT_TYPES)
-        .map(([k, v]) => `<option value="${k}" ${k === ev.type ? 'selected' : ''}>${v.icon} ${esc(v.label)}</option>`)
+      <select data-k="type" aria-label="${esc(t('Event type'))}">${Object.entries(EVENT_TYPES)
+        .map(([k, v]) => `<option value="${k}" ${k === ev.type ? 'selected' : ''}>${v.icon} ${esc(t(v.label))}</option>`)
         .join('')}</select>
       <div class="slot-date"></div>
-      <input data-k="place" value="${esc(ev.place)}" placeholder="Place" autocomplete="off" />
-      <input data-k="description" class="ev-desc" value="${esc(ev.description)}" placeholder="Details, e.g. Studied engineering at …" autocomplete="off" />
-      <button type="button" class="icon-btn sm ev-remove" title="Remove event">${ICON.x}</button>`;
-    row.querySelector('.slot-date').replaceWith(makeDateField(ev.date, 'Date', (v) => (ev.date = v)));
+      <input data-k="place" value="${esc(ev.place)}" placeholder="${esc(t('Place'))}" autocomplete="off" />
+      <input data-k="description" class="ev-desc" value="${esc(ev.description)}" placeholder="${esc(t('Details, e.g. Studied engineering at …'))}" autocomplete="off" />
+      <button type="button" class="icon-btn sm ev-remove" title="${esc(t('Remove event'))}">${ICON.x}</button>`;
+    row.querySelector('.slot-date').replaceWith(makeDateField(ev.date, t('Date'), (v) => (ev.date = v)));
     row.querySelector('[data-k="type"]').addEventListener('change', (e) => (ev.type = e.target.value));
     row.querySelector('[data-k="place"]').addEventListener('input', (e) => (ev.place = e.target.value));
     row.querySelector('[data-k="description"]').addEventListener('input', (e) => (ev.description = e.target.value));
@@ -1327,14 +1380,16 @@ function openForm(ctx) {
   const editing = ctx.id ? P(ctx.id) : null;
   const d = editing || {
     firstName: '', lastName: '', birthName: '', nickname: '', gender: '', birthDate: '', birthPlace: '',
+    firstNameGu: '', lastNameGu: '', birthNameGu: '', nicknameGu: '', occupationGu: '',
     deceased: false, deathDate: '', deathPlace: '', occupation: '', notes: '', photo: '',
     parents: [], spouses: [], parentTypes: {}, partnerInfo: {}, events: [],
     ...(ctx.preset || {}),
   };
-  $('#formTitle').textContent = ctx.title || (editing ? `Edit ${fullName(editing)}` : 'Add a family member');
-  for (const k of ['firstName', 'lastName', 'birthName', 'nickname', 'birthDate', 'birthPlace', 'deathDate', 'deathPlace', 'occupation', 'notes']) {
+  $('#formTitle').textContent = ctx.title || (editing ? t('Edit {name}', { name: fullName(editing) }) : t('Add a family member'));
+  for (const k of ['firstName', 'lastName', 'birthName', 'nickname', 'birthDate', 'birthPlace', 'deathDate', 'deathPlace', 'occupation', 'notes', ...GU_FIELDS.map((f) => `${f}Gu`)]) {
     form.elements[k].value = d[k] || '';
   }
+  syncGuPlaceholders();
   $$('input[name="gender"]', form).forEach((r) => (r.checked = r.value === (d.gender || '')));
   form.elements.deceased.checked = !!d.deceased;
   $('#deathFields').hidden = !d.deceased;
@@ -1384,7 +1439,7 @@ $('#addEvent').onclick = () => {
 
 // photo upload (resized client-side to keep the data file small)
 function loadPhoto(file) {
-  if (!file || !file.type.startsWith('image/')) return toast('Please choose an image file', 'error');
+  if (!file || !file.type.startsWith('image/')) return toast(t('Please choose an image file'), 'error');
   const reader = new FileReader();
   reader.onload = () => {
     const img = new Image();
@@ -1399,7 +1454,7 @@ function loadPhoto(file) {
       c.getContext('2d').drawImage(img, (w - side) / -2, (h - side) / -2, w, h);
       setPhoto(c.toDataURL('image/jpeg', 0.86));
     };
-    img.onerror = () => toast('Could not read that image', 'error');
+    img.onerror = () => toast(t('Could not read that image'), 'error');
     img.src = reader.result;
   };
   reader.readAsDataURL(file);
@@ -1421,6 +1476,22 @@ drop.addEventListener('drop', (e) => {
 });
 $('#photoRemove').onclick = () => setPhoto('');
 
+/* Gujarati spellings: the box shows the automatic spelling until something is typed */
+const GU_FIELDS = ['firstName', 'lastName', 'birthName', 'nickname', 'occupation'];
+function syncGuPlaceholders() {
+  for (const f of GU_FIELDS) {
+    const en = form.elements[f].value;
+    form.elements[`${f}Gu`].placeholder = f === 'occupation' ? '' : translit(en);
+  }
+}
+GU_FIELDS.forEach((f) => form.elements[f].addEventListener('input', syncGuPlaceholders));
+$('#guFill').onclick = () => {
+  for (const f of GU_FIELDS) {
+    const box = form.elements[`${f}Gu`];
+    if (!box.value.trim() && f !== 'occupation') box.value = translit(form.elements[f].value);
+  }
+};
+
 form.addEventListener('submit', async (e) => {
   e.preventDefault();
   if (!formCtx) return;
@@ -1440,6 +1511,7 @@ form.addEventListener('submit', async (e) => {
     lastName: fd.get('lastName'),
     birthName: fd.get('birthName'),
     nickname: fd.get('nickname'),
+    ...Object.fromEntries(GU_FIELDS.map((f) => [`${f}Gu`, fd.get(`${f}Gu`)])),
     gender: fd.get('gender') || '',
     birthDate: fd.get('birthDate'),
     birthPlace: fd.get('birthPlace'),
@@ -1458,7 +1530,7 @@ form.addEventListener('submit', async (e) => {
     events: formEvents.filter((ev) => ev.date || ev.place || ev.description),
   };
   if (!String(body.firstName).trim() && !String(body.lastName).trim()) {
-    $('#formError').textContent = 'Please enter at least a first or last name.';
+    $('#formError').textContent = t('Please enter at least a first or last name.');
     $('#formError').hidden = false;
     $('#formError').scrollIntoView({ block: 'nearest' });
     return;
@@ -1470,7 +1542,7 @@ form.addEventListener('submit', async (e) => {
     applySnapshot(data);
     if (ctx.after) await ctx.after(data.person);
     closeForm();
-    toast(ctx.id ? 'Changes saved' : `${fullName(data.person)} was added to the tree`);
+    toast(ctx.id ? t('Changes saved') : t('{name} was added to the tree', { name: fullName(data.person) }));
     const first = Object.keys(state.people).length === 1;
     const target = ctx.id || ctx.focusAfter || data.person.id;
     if (state.page === 'tree' || first) setFocus(P(target) ? target : data.person.id, { openPanel: state.panelOpen || first });
@@ -1494,7 +1566,7 @@ function setTheme(theme, { save = true, animate = true } = {}) {
     setTheme.t = setTimeout(() => root.classList.remove('theme-anim'), 450);
   }
   root.dataset.theme = theme;
-  themeBtn.title = theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode';
+  themeBtn.title = theme === 'dark' ? t('Switch to light mode') : t('Switch to dark mode');
   if (save) localStorage.setItem('ft-theme', theme);
   document.dispatchEvent(new CustomEvent('themechange'));
 }
@@ -1504,11 +1576,104 @@ matchMedia('(prefers-color-scheme: dark)').addEventListener('change', (e) => {
   if (!localStorage.getItem('ft-theme')) setTheme(e.matches ? 'dark' : 'light', { save: false });
 });
 
+/* --------------------------------------------------------------- language */
+
+const langBtn = $('#langBtn');
+function setLang(lang, { save = true } = {}) {
+  I18N.lang = lang === 'gu' ? 'gu' : 'en';
+  document.documentElement.lang = I18N.lang;
+  if (save) localStorage.setItem('ft-lang', I18N.lang);
+  langBtn.querySelector('span').textContent = I18N.gu ? 'EN' : 'ગુજ';
+  translateStatic();
+  langBtn.title = I18N.gu ? t('Switch to English') : t('Switch to Gujarati');
+  langBtn.setAttribute('aria-label', langBtn.title);
+  themeBtn.title = document.documentElement.dataset.theme === 'dark' ? t('Switch to light mode') : t('Switch to dark mode');
+  if (I18N.gu) {
+    digitObserver.observe(document.body, { subtree: true, childList: true, characterData: true });
+    convertDigits(document.body);
+  } else digitObserver.disconnect();
+  // redraw everything in the new language
+  dp.close();
+  clearRelationCache();
+  $('#page-list').innerHTML = '';
+  render({ animate: false });
+  renderPage();
+  if (state.panelOpen && P($('#panelBody').dataset.id)) showPanel($('#panelBody').dataset.id);
+  if (!$('#modal').hidden) {
+    renderPartnerRows();
+    renderEventRows();
+    syncAllDateFields();
+  }
+  if (!$('#relModal').hidden) {
+    const a = $('#relA').value;
+    const b = $('#relB').value;
+    $('#relA').innerHTML = personSelectOptions(a);
+    $('#relB').innerHTML = personSelectOptions(b);
+    renderRelate();
+  }
+  if (!$('#placesModal').hidden) openPlaces();
+}
+langBtn.onclick = () => setLang(I18N.gu ? 'en' : 'gu');
+
+/* --------------------------------------------- Gujarati names of places */
+
+function allPlaceNames() {
+  const set = new Set();
+  for (const p of Object.values(state.people)) {
+    for (const pl of [p.birthPlace, p.deathPlace, ...(p.events || []).map((e) => e.place), ...Object.values(p.partnerInfo || {}).map((i) => i.place)]) {
+      if (pl && pl.trim()) set.add(pl.trim());
+    }
+  }
+  return [...set].sort((a, b) => a.localeCompare(b));
+}
+
+function openPlaces() {
+  closeMenu();
+  const map = state.settings.placesGu || {};
+  const places = allPlaceNames();
+  $('#placesRows').innerHTML = places.length
+    ? places
+        .map(
+          (pl) => `<label class="place-row"><span>${esc(pl)}</span><input data-place="${esc(pl)}" value="${esc(map[pl] || '')}" placeholder="${esc(translit(pl))}" lang="gu" autocomplete="off" /></label>`,
+        )
+        .join('')
+    : `<p class="muted-note">${t('No places in the tree yet.')}</p>`;
+  $('#placesModal').hidden = false;
+}
+function closePlaces() {
+  $('#placesModal').hidden = true;
+}
+$('#placesBtn').onclick = openPlaces;
+$('#placesClose').onclick = closePlaces;
+$('#placesCancel').onclick = closePlaces;
+$('#placesModal').addEventListener('pointerdown', (e) => {
+  if (e.target.id === 'placesModal') closePlaces();
+});
+$('#placesSave').onclick = async () => {
+  const placesGu = { ...(state.settings.placesGu || {}) };
+  for (const input of $$('#placesRows [data-place]')) {
+    const v = input.value.trim();
+    if (v) placesGu[input.dataset.place] = v;
+    else delete placesGu[input.dataset.place];
+  }
+  try {
+    applySnapshot(await api('PUT', '/api/settings', { placesGu }));
+    closePlaces();
+    toast(t('Place names saved'));
+    refreshAll();
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+};
+
 /* ------------------------------------------------------------ date picker */
 
-const MONTHS = Array.from({ length: 12 }, (_, i) => new Date(2000, i, 1).toLocaleDateString(undefined, { month: 'long' }));
-const MONTHS_SHORT = Array.from({ length: 12 }, (_, i) => new Date(2000, i, 1).toLocaleDateString(undefined, { month: 'short' }));
-const DOW = Array.from({ length: 7 }, (_, i) => new Date(2023, 0, 1 + i).toLocaleDateString(undefined, { weekday: 'short' }).slice(0, 2));
+const EN_MONTHS = Array.from({ length: 12 }, (_, i) => new Date(2000, i, 1).toLocaleDateString(undefined, { month: 'long' }));
+const EN_MONTHS_SHORT = Array.from({ length: 12 }, (_, i) => new Date(2000, i, 1).toLocaleDateString(undefined, { month: 'short' }));
+const EN_DOW = Array.from({ length: 7 }, (_, i) => new Date(2023, 0, 1 + i).toLocaleDateString(undefined, { weekday: 'short' }).slice(0, 2));
+const monthsLong = () => (I18N.gu ? GU_MONTHS : EN_MONTHS);
+const monthsShort = () => (I18N.gu ? GU_MONTHS_SHORT : EN_MONTHS_SHORT);
+const daysShort = () => (I18N.gu ? GU_DOW : EN_DOW);
 const CHEVRON = {
   left: '<svg viewBox="0 0 24 24"><path d="m15 6-6 6 6 6"/></svg>',
   right: '<svg viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg>',
@@ -1579,7 +1744,7 @@ const dp = {
     let grid;
     let titleClickable = true;
     if (this.view === 'days') {
-      title = `${MONTHS[this.m]} ${this.y}`;
+      title = `${monthsLong()[this.m]} ${num(this.y)}`;
       const first = new Date(this.y, this.m, 1);
       first.setFullYear(this.y);
       const offset = first.getDay();
@@ -1591,13 +1756,13 @@ const dp = {
         const isSel = s && s.d !== null && s.y === d.getFullYear() && s.m === d.getMonth() && s.d === d.getDate();
         const isToday = d.toDateString() === now.toDateString();
         cells.push(
-          `<button type="button" class="dp-cell${out ? ' out' : ''}${isSel ? ' sel' : ''}${isToday ? ' today' : ''}" data-day="${d.getFullYear()}|${d.getMonth()}|${d.getDate()}">${d.getDate()}</button>`,
+          `<button type="button" class="dp-cell${out ? ' out' : ''}${isSel ? ' sel' : ''}${isToday ? ' today' : ''}" data-day="${d.getFullYear()}|${d.getMonth()}|${d.getDate()}">${num(d.getDate())}</button>`,
         );
       }
-      grid = `<div class="dp-grid days">${DOW.map((d) => `<div class="dp-dow">${esc(d)}</div>`).join('')}${cells.join('')}</div>`;
+      grid = `<div class="dp-grid days">${daysShort().map((d) => `<div class="dp-dow">${esc(d)}</div>`).join('')}${cells.join('')}</div>`;
     } else if (this.view === 'months') {
-      title = String(this.y);
-      grid = `<div class="dp-grid months">${MONTHS_SHORT.map((name, i) => {
+      title = num(this.y);
+      grid = `<div class="dp-grid months">${monthsShort().map((name, i) => {
         const isSel = s && s.m !== null && s.y === this.y && s.m === i;
         const isNow = now.getFullYear() === this.y && now.getMonth() === i;
         const near = !isSel && s && s.y === this.y && s.m === null;
@@ -1605,29 +1770,29 @@ const dp = {
       }).join('')}</div>`;
     } else {
       const start = Math.floor(this.y / 12) * 12;
-      title = `${start} – ${start + 11}`;
+      title = num(`${start} – ${start + 11}`);
       titleClickable = false;
       const cells = [];
       for (let yy = start; yy < start + 12; yy++) {
         const isSel = s && s.y === yy;
-        cells.push(`<button type="button" class="dp-cell${isSel ? ' sel' : ''}${yy === now.getFullYear() ? ' today' : ''}" data-year="${yy}">${yy}</button>`);
+        cells.push(`<button type="button" class="dp-cell${isSel ? ' sel' : ''}${yy === now.getFullYear() ? ' today' : ''}" data-year="${yy}">${num(yy)}</button>`);
       }
       grid = `<div class="dp-grid years">${cells.join('')}</div>
-        <div class="dp-jump"><input type="text" inputmode="numeric" maxlength="4" placeholder="Jump to year, e.g. 1872" data-jump /></div>`;
+        <div class="dp-jump"><input type="text" inputmode="numeric" maxlength="4" placeholder="${esc(t('Jump to year, e.g. 1872'))}" data-jump /></div>`;
     }
     const precBtn = (p, label) => `<button type="button" class="${this.prec === p ? 'on' : ''}" data-prec="${p}">${label}</button>`;
     this.el.innerHTML = `
       <div class="dp-head">
         <button type="button" class="dp-title" data-title ${titleClickable ? '' : 'disabled'}>${esc(title)}${titleClickable ? CHEVRON.down : ''}</button>
-        <button type="button" class="dp-nav" data-nav="-1" aria-label="Previous">${CHEVRON.left}</button>
-        <button type="button" class="dp-nav" data-nav="1" aria-label="Next">${CHEVRON.right}</button>
+        <button type="button" class="dp-nav" data-nav="-1" aria-label="${esc(t('Previous'))}">${CHEVRON.left}</button>
+        <button type="button" class="dp-nav" data-nav="1" aria-label="${esc(t('Next'))}">${CHEVRON.right}</button>
       </div>
       ${grid}
       <div class="dp-foot">
-        <div class="dp-prec" title="How precisely is this date known?">${precBtn('day', 'Exact')}${precBtn('month', 'Month')}${precBtn('year', 'Year')}</div>
+        <div class="dp-prec" title="${esc(t('How precisely is this date known?'))}">${precBtn('day', t('Exact'))}${precBtn('month', t('Month'))}${precBtn('year', t('Year'))}</div>
         <div class="dp-links">
-          <button type="button" data-today>Today</button>
-          <button type="button" data-clear>Clear</button>
+          <button type="button" data-today>${t('Today')}</button>
+          <button type="button" data-clear>${t('Clear')}</button>
         </div>
       </div>`;
     this.position();
@@ -1717,7 +1882,7 @@ function syncDateField(field) {
   const p = parseDate(v);
   const text = field.querySelector('.date-text');
   text.classList.toggle('ph', !v);
-  text.textContent = v ? (p ? prettyDate(v) : v) : field.dataset.placeholder || 'Pick a date';
+  text.textContent = v ? (p ? prettyDate(v) : v) : field.dataset.placeholder || t('Pick a date');
   field.querySelector('.date-clear').hidden = !v;
   if (field._last !== v) {
     field._last = v;
@@ -1729,7 +1894,7 @@ function initDateField(field) {
   field.insertAdjacentHTML(
     'beforeend',
     `<button type="button" class="date-btn">${CHEVRON.cal}<span class="date-text"></span></button>
-     <button type="button" class="date-clear" aria-label="Clear date">×</button>`,
+     <button type="button" class="date-clear" aria-label="${esc(t('Clear date'))}">×</button>`,
   );
   field.querySelector('.date-btn').addEventListener('click', () => dp.open(field));
   field.querySelector('.date-clear').addEventListener('click', () => {
@@ -1763,7 +1928,7 @@ document.addEventListener('scroll', () => dp.position(), true);
 
 /* --------------------------------------------------------------- confirm */
 
-function confirmDialog(title, text, yes = 'Confirm') {
+function confirmDialog(title, text, yes = t('Confirm')) {
   return new Promise((resolve) => {
     $('#confirmTitle').textContent = title;
     $('#confirmText').textContent = text;
@@ -1794,7 +1959,11 @@ function runSearch() {
   }
   const hits = Object.values(state.people)
     .filter((p) =>
-      [fullName(p), p.birthName, p.nickname, p.birthPlace, p.occupation].filter(Boolean).join(' ').toLowerCase().includes(q),
+      [fullName(p), fullNameEn(p), p.birthName, p.nickname, p.birthPlace, placeIn(p.birthPlace), p.occupation, ...GU_FIELDS.map((f) => p[`${f}Gu`])]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase()
+        .includes(q),
     )
     .sort((a, b) => fullName(a).localeCompare(fullName(b)))
     .slice(0, 12);
@@ -1804,11 +1973,11 @@ function runSearch() {
         .map(
           (p, i) => `<button class="${i === 0 ? 'active' : ''}" data-goto="${esc(p.id)}">
             <span class="person-chip ${p.gender || ''}" style="border:0;padding:0;background:none">${miniAvatar(p)}</span>
-            <span><div class="sr-name">${esc(fullName(p))}</div><div class="sr-sub">${esc([relToHome(p.id) && capFirst(relToHome(p.id)), lifespan(p), p.birthPlace].filter(Boolean).join(' · '))}</div></span>
+            <span><div class="sr-name">${esc(fullName(p))}</div><div class="sr-sub">${esc([relToHome(p.id) && capFirst(relToHome(p.id)), lifespan(p), placeIn(p.birthPlace)].filter(Boolean).join(' · '))}</div></span>
           </button>`,
         )
         .join('')
-    : `<div class="none">No one matches “${esc(search.value)}”</div>`;
+    : `<div class="none">${esc(t('No one matches “{q}”', { q: search.value }))}</div>`;
   results.hidden = false;
 }
 search.addEventListener('input', runSearch);
@@ -1882,14 +2051,17 @@ $('#importInput').addEventListener('change', async (e) => {
     }
     if (Object.keys(state.people).length) {
       const ok = await confirmDialog(
-        'Replace your current tree?',
-        `This ${isGed ? 'GEDCOM file' : 'backup'} contains ${n} people. Importing it replaces everything currently in your tree (a backup copy of the current data is kept on the server).`,
-        'Import',
+        t('Replace your current tree?'),
+        t('This {kind} contains {n} people. Importing it replaces everything currently in your tree (a backup copy of the current data is kept on the server).', {
+          kind: t(isGed ? 'GEDCOM file' : 'backup'),
+          n: num(n),
+        }),
+        t('Import'),
       );
       if (!ok) return;
     }
     applySnapshot(isGed ? await api('POST', '/api/import-gedcom', { text }) : await api('POST', '/api/import', json));
-    toast(`Imported ${Object.keys(state.people).length} people`);
+    toast(t('Imported {n} people', { n: num(Object.keys(state.people).length) }));
     const target = state.settings.homeId || Object.keys(state.people)[0];
     state.focusId = target || null;
     if (state.page === 'tree') {
@@ -1897,12 +2069,12 @@ $('#importInput').addEventListener('change', async (e) => {
       if (target) fit(false);
     } else renderPage();
   } catch (err) {
-    toast(err instanceof SyntaxError ? 'That file is not valid JSON' : err.message, 'error');
+    toast(err instanceof SyntaxError ? t('That file is not valid JSON') : err.message, 'error');
   }
 });
 
 $('#addBtn').onclick = () => openForm({});
-$('#emptyAdd').onclick = () => openForm({ title: 'Add the first person — perhaps you!' });
+$('#emptyAdd').onclick = () => openForm({ title: t('Add the first person — perhaps you!') });
 
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;
@@ -1914,6 +2086,7 @@ document.addEventListener('keydown', (e) => {
   if (!$('#confirm').hidden) return $('#confirmNo').click();
   if (!$('#modal').hidden) return closeForm();
   if (!$('#relModal').hidden) return closeRelate();
+  if (!$('#placesModal').hidden) return closePlaces();
   if (!menu.hidden) return closeMenu();
   if (state.panelOpen) closePanel();
 });
@@ -1945,13 +2118,16 @@ window.addEventListener('DOMContentLoaded', async () => {
   try {
     applySnapshot(await api('GET', '/api/people'));
   } catch (err) {
-    toast(`Could not load your tree: ${err.message}`, 'error');
+    toast(t('Could not load your tree: {msg}', { msg: err.message }), 'error');
   }
   const h = location.hash.slice(1);
+  I18N.lang = localStorage.getItem('ft-lang') === 'gu' ? 'gu' : 'en';
   state.focusId = (P(h) && h) || (P(state.settings.homeId) && state.settings.homeId) || Object.keys(state.people)[0] || null;
   const page = h.startsWith('/') && ['list', 'map', 'dates', 'stats'].includes(h.slice(1)) ? h.slice(1) : 'tree';
   render({ animate: false });
   if (state.focusId) centerOn(state.focusId, false, 1);
   if (page !== 'tree') showPage(page);
+  setLang(I18N.lang, { save: false });
+  if (state.focusId && page === 'tree') centerOn(state.focusId, false, 1);
   if (window.Pages && Pages.greet) Pages.greet();
 });

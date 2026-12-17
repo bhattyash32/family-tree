@@ -16,7 +16,11 @@ const countBy = (items) => {
   return [...m.entries()].sort((a, b) => b[1] - a[1] || String(a[0]).localeCompare(String(b[0])));
 };
 const pct = (n, d) => (d ? Math.round((n / d) * 100) : 0);
-const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+const plural = (n, one, many = `${one}s`) => {
+  if (!I18N.gu) return `${n} ${n === 1 ? one : many}`;
+  const word = { person: 'વ્યક્તિ', people: 'વ્યક્તિ', year: 'વર્ષ', years: 'વર્ષ', birth: 'જન્મ', births: 'જન્મ' }[n === 1 ? one : many];
+  return `${guDigits(n)} ${word || one}`;
+};
 
 function emptyPage(el, text) {
   el.innerHTML = `<div class="page-wrap"><div class="card-box empty-note">${text}</div></div>`;
@@ -28,19 +32,19 @@ const listState = { q: '', filter: 'all', missing: false, sort: 'name', dir: 1 }
 
 function missingOf(p) {
   const m = [];
-  if (!p.birthDate) m.push('birth date');
-  if (!p.birthPlace) m.push('birthplace');
-  if (!p.parents.filter(P).length) m.push('parents');
-  if (p.deceased && !p.deathDate) m.push('death date');
-  if (!p.photo) m.push('photo');
+  if (!p.birthDate) m.push(t('birth date'));
+  if (!p.birthPlace) m.push(t('birthplace'));
+  if (!p.parents.filter(P).length) m.push(t('parents'));
+  if (p.deceased && !p.deathDate) m.push(t('death date'));
+  if (!p.photo) m.push(t('photo'));
   return m;
 }
 
 const LIST_COLS = [
-  { key: 'name', label: 'Name', val: (p) => `${p.lastName || ''} ${p.firstName || ''}`.toLowerCase() },
+  { key: 'name', label: 'Name', val: (p) => `${nameIn(p, 'lastName')} ${nameIn(p, 'firstName')}`.toLowerCase() },
   { key: 'relation', label: 'Relation', val: (p) => relToHome(p.id) || '~' },
   { key: 'born', label: 'Born', val: (p) => dateKey(p.birthDate) ?? Infinity },
-  { key: 'place', label: 'Birthplace', val: (p) => (p.birthPlace || '~').toLowerCase() },
+  { key: 'place', label: 'Birthplace', val: (p) => (placeIn(p.birthPlace) || '~').toLowerCase() },
   { key: 'died', label: 'Died', val: (p) => dateKey(p.deathDate) ?? Infinity },
   { key: 'age', label: 'Age', val: (p) => ageOf(p) ?? -1, num: true },
   { key: 'parents', label: 'Parents' },
@@ -55,7 +59,7 @@ function listRows() {
     if (listState.filter === 'deceased' && !p.deceased) return false;
     if (listState.missing && !missingOf(p).length) return false;
     if (!q) return true;
-    return [fullName(p), p.birthName, p.nickname, p.birthPlace, p.deathPlace, p.occupation, relToHome(p.id)]
+    return [fullName(p), fullNameEn(p), p.birthName, p.nickname, p.birthPlace, p.deathPlace, placeIn(p.birthPlace), placeIn(p.deathPlace), p.occupation, nameIn(p, 'occupation'), relToHome(p.id)]
       .filter(Boolean)
       .join(' ')
       .toLowerCase()
@@ -72,18 +76,18 @@ function listRows() {
 
 Pages.list = () => {
   const el = $('#page-list');
-  if (!people().length) return emptyPage(el, 'No one here yet — add people from the tree.');
+  if (!people().length) return emptyPage(el, t('No one here yet — add people from the tree.'));
   if (!el.querySelector('.ptable')) {
     el.innerHTML = `
       <div class="page-wrap">
         <header class="page-head">
-          <div><h2>People</h2><p class="sub" id="listSub"></p></div>
+          <div><h2>${t('People')}</h2><p class="sub" id="listSub"></p></div>
           <div class="page-tools">
-            <input class="input-sm" id="listQ" type="search" placeholder="Filter by name, place, job…" />
+            <input class="input-sm" id="listQ" type="search" placeholder="${esc(t('Filter by name, place, job…'))}" />
             <div class="seg-sm" id="listFilter">
-              <button data-f="all">Everyone</button><button data-f="living">Living</button><button data-f="deceased">In memory</button>
+              <button data-f="all">${t('Everyone')}</button><button data-f="living">${t('Living')}</button><button data-f="deceased">${t('In memory')}</button>
             </div>
-            <label class="check sm"><input type="checkbox" id="listMissing" />Missing info</label>
+            <label class="check sm"><input type="checkbox" id="listMissing" />${t('Missing info')}</label>
             <button class="btn outline sm" id="listCsv"><svg viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>CSV</button>
           </div>
         </header>
@@ -129,31 +133,31 @@ function renderListBody() {
   $$('#listFilter button').forEach((b) => b.classList.toggle('on', b.dataset.f === listState.filter));
   el.querySelector('thead').innerHTML = `<tr>${LIST_COLS.map((c) => {
     const on = listState.sort === c.key;
-    return `<th ${c.val ? `data-sort="${c.key}"` : ''} class="${c.num ? 'num' : ''}">${c.label}${on ? `<span class="arr">${listState.dir > 0 ? '↑' : '↓'}</span>` : ''}</th>`;
+    return `<th ${c.val ? `data-sort="${c.key}"` : ''} class="${c.num ? 'num' : ''}">${t(c.label)}${on ? `<span class="arr">${listState.dir > 0 ? '↑' : '↓'}</span>` : ''}</th>`;
   }).join('')}</tr>`;
   const rows = listRows();
   const total = people().length;
-  $('#listSub').textContent = rows.length === total ? plural(total, 'person', 'people') : `${rows.length} of ${plural(total, 'person', 'people')}`;
+  $('#listSub').textContent = rows.length === total ? plural(total, 'person', 'people') : t('{a} of {b}', { a: num(rows.length), b: plural(total, 'person', 'people') });
   const names = (ids) => ids.map((x) => esc(shortName(P(x)))).join(', ');
   el.querySelector('tbody').innerHTML = rows.length
     ? rows
         .map((p) => {
-          const miss = listState.missing ? missingOf(p).map((m) => `<span class="miss">no ${m}</span>`).join('') : '';
+          const miss = listState.missing ? missingOf(p).map((m) => `<span class="miss">${esc(t('no {what}', { what: m }))}</span>`).join('') : '';
           const age = ageOf(p);
           return `<tr data-goto="${esc(p.id)}">
-            <td><div class="pt-name ${p.gender || ''}">${miniAvatar(p)}<div><strong>${esc(fullName(p))}</strong>${p.nickname ? `<small>“${esc(p.nickname)}”</small>` : ''}${miss ? `<div>${miss}</div>` : ''}</div></div></td>
-            <td>${esc(capFirst(relToHome(p.id)) || (p.id === state.settings.homeId ? 'Home person' : '—'))}</td>
+            <td><div class="pt-name ${p.gender || ''}">${miniAvatar(p)}<div><strong>${esc(fullName(p))}</strong>${p.nickname ? `<small>“${esc(nameIn(p, 'nickname'))}”</small>` : ''}${miss ? `<div>${miss}</div>` : ''}</div></div></td>
+            <td>${esc(capFirst(relToHome(p.id)) || (p.id === state.settings.homeId ? t('Home person') : '—'))}</td>
             <td>${esc(prettyDate(p.birthDate) || '—')}</td>
-            <td>${esc(p.birthPlace || '—')}</td>
-            <td>${p.deceased ? esc(prettyDate(p.deathDate) || 'Unknown') : '—'}</td>
-            <td class="num">${age ?? '—'}</td>
+            <td>${esc(placeIn(p.birthPlace) || '—')}</td>
+            <td>${p.deceased ? esc(prettyDate(p.deathDate) || t('Unknown')) : '—'}</td>
+            <td class="num">${age === null ? '—' : num(age)}</td>
             <td>${names(parentsOf(p.id)) || '—'}</td>
             <td>${names(spousesOf(p.id)) || '—'}</td>
-            <td class="num">${childrenOf(p.id).length || '—'}</td>
+            <td class="num">${num(childrenOf(p.id).length || '—')}</td>
           </tr>`;
         })
         .join('')
-    : `<tr><td colspan="${LIST_COLS.length}" class="empty-note">No one matches these filters.</td></tr>`;
+    : `<tr><td colspan="${LIST_COLS.length}" class="empty-note">${t('No one matches these filters.')}</td></tr>`;
 }
 
 function exportCSV() {
@@ -163,14 +167,14 @@ function exportCSV() {
     [
       p.firstName, p.lastName, p.birthName, p.nickname, p.gender, p.birthDate, p.birthPlace, p.deceased ? p.deathDate || 'yes' : '', p.deathPlace,
       ageOf(p) ?? '', p.occupation,
-      parentsOf(p.id).map((x) => fullName(P(x))).join('; '),
-      spousesOf(p.id).map((x) => fullName(P(x))).join('; '),
-      childrenOf(p.id).map((x) => fullName(P(x))).join('; '),
-      relToHome(p.id), p.notes,
+      parentsOf(p.id).map((x) => fullNameEn(P(x))).join('; '),
+      spousesOf(p.id).map((x) => fullNameEn(P(x))).join('; '),
+      childrenOf(p.id).map((x) => fullNameEn(P(x))).join('; '),
+      relToHomeEn(p.id), p.notes,
     ].map(cell).join(','),
   );
   download('family-tree-people.csv', `﻿${[head.map(cell).join(','), ...lines].join('\r\n')}`, 'text/csv;charset=utf-8');
-  toast('People list saved as CSV');
+  toast(t('People list saved as CSV'));
 }
 
 /* ================================================================= Stats */
@@ -199,12 +203,12 @@ function allPlaces() {
 }
 
 function hbars(entries, total) {
-  if (!entries.length) return '<p class="muted-note">Not enough information yet.</p>';
+  if (!entries.length) return `<p class="muted-note">${t('Not enough information yet.')}</p>`;
   const max = entries[0][1];
   return `<div class="hbars">${entries
     .map(
       ([k, v]) => `<div class="hbar" title="${esc(k)}: ${v}${total ? ` (${pct(v, total)}%)` : ''}">
-        <span class="h-l">${esc(k)}</span><span class="h-t"><span class="h-f" style="width:${Math.max(2, (v / max) * 100)}%"></span></span><span class="h-v">${v}</span>
+        <span class="h-l">${esc(k)}</span><span class="h-t"><span class="h-f" style="width:${Math.max(2, (v / max) * 100)}%"></span></span><span class="h-v">${num(v)}</span>
       </div>`,
     )
     .join('')}</div>`;
@@ -212,7 +216,7 @@ function hbars(entries, total) {
 
 function decadeColumns() {
   const years = people().map((p) => yearOf(p.birthDate)).filter(Boolean);
-  if (!years.length) return '<p class="muted-note">Add birth dates to see when your family was born.</p>';
+  if (!years.length) return `<p class="muted-note">${t('Add birth dates to see when your family was born.')}</p>`;
   const lo = Math.floor(Math.min(...years) / 10) * 10;
   const hi = Math.floor(Math.max(...years) / 10) * 10;
   const step = (hi - lo) / 10 + 1 > 18 ? 20 : 10;
@@ -223,9 +227,9 @@ function decadeColumns() {
   const every = buckets.length > 12 ? 2 : 1;
   return `<div class="cols">${buckets
     .map(
-      ([d, n], i) => `<div class="col" title="${step === 10 ? `${d}s` : `${d}–${d + step - 1}`}: ${plural(n, 'birth')}">
-        ${n ? `<span class="v">${n}</span><span class="bar" style="height:${Math.max(3, (n / max) * 78)}%"></span>` : ''}
-        <span class="x">${i % every === 0 ? `${d}s` : '&nbsp;'}</span>
+      ([d, n], i) => `<div class="col" title="${num(step === 10 ? t('{d}s', { d }) : `${d}–${d + step - 1}`)}: ${plural(n, 'birth')}">
+        ${n ? `<span class="v">${num(n)}</span><span class="bar" style="height:${Math.max(3, (n / max) * 78)}%"></span>` : ''}
+        <span class="x">${i % every === 0 ? num(I18N.gu ? d : `${d}s`) : '&nbsp;'}</span>
       </div>`,
     )
     .join('')}</div>`;
@@ -234,7 +238,7 @@ function decadeColumns() {
 Pages.stats = () => {
   const el = $('#page-stats');
   const all = people();
-  if (!all.length) return emptyPage(el, 'Statistics appear once you have added some people.');
+  if (!all.length) return emptyPage(el, t('Statistics appear once you have added some people.'));
   const living = all.filter((p) => !p.deceased);
   const deceased = all.filter((p) => p.deceased);
   const couples = new Set();
@@ -246,52 +250,52 @@ Pages.stats = () => {
   const lifespans = withAge(deceased.filter((p) => p.birthDate && p.deathDate)).sort((a, b) => b[1] - a[1]);
   const avgLife = lifespans.length ? Math.round(lifespans.reduce((s, [, a]) => s + a, 0) / lifespans.length) : null;
   const personLink = (p) => `<a data-goto="${esc(p.id)}">${esc(fullName(p))}</a>`;
-  const factRow = (big, k, v) => `<div class="fact-row"><span class="f-big">${big}</span><div><div class="f-k">${k}</div><div class="f-v">${v}</div></div></div>`;
+  const factRow = (big, k, v) => `<div class="fact-row"><span class="f-big">${num(big)}</span><div><div class="f-k">${k}</div><div class="f-v">${v}</div></div></div>`;
 
   const g = { male: 0, female: 0, other: 0, unknown: 0 };
   for (const p of all) g[p.gender || 'unknown']++;
-  const gLabels = { male: 'Male', female: 'Female', other: 'Other', unknown: 'Not recorded' };
+  const gLabels = { male: t('Male'), female: t('Female'), other: t('Other'), unknown: t('Not recorded') };
   const gKeys = Object.keys(g).filter((k) => g[k]);
 
   const complete = [
-    ['Birth dates', all.filter((p) => p.birthDate).length],
-    ['Birthplaces', all.filter((p) => p.birthPlace).length],
-    ['Linked to a parent', all.filter((p) => p.parents.filter(P).length).length],
-    ['Photos', all.filter((p) => p.photo).length],
-    ['Stories & notes', all.filter((p) => p.notes).length],
+    [t('Birth dates'), all.filter((p) => p.birthDate).length],
+    [t('Birthplaces'), all.filter((p) => p.birthPlace).length],
+    [t('Linked to a parent'), all.filter((p) => p.parents.filter(P).length).length],
+    [t('Photos'), all.filter((p) => p.photo).length],
+    [t('Story & notes'), all.filter((p) => p.notes).length],
   ];
 
   el.innerHTML = `
     <div class="page-wrap">
-      <header class="page-head"><div><h2>Family statistics</h2><p class="sub">A snapshot of everything in your tree.</p></div></header>
+      <header class="page-head"><div><h2>${t('Family statistics')}</h2><p class="sub">${t('A snapshot of everything in your tree.')}</p></div></header>
       <div class="kpis">
-        <div class="card-box kpi"><div class="k-val">${all.length}</div><div class="k-lbl">People</div></div>
-        <div class="card-box kpi"><div class="k-val">${living.length}</div><div class="k-lbl">Living</div></div>
-        <div class="card-box kpi"><div class="k-val">${deceased.length}</div><div class="k-lbl">In memory</div></div>
-        <div class="card-box kpi"><div class="k-val">${generationCount()}</div><div class="k-lbl">Generations</div></div>
-        <div class="card-box kpi"><div class="k-val">${couples.size}</div><div class="k-lbl">Couples</div></div>
-        <div class="card-box kpi"><div class="k-val">${places.size}</div><div class="k-lbl">Places</div></div>
+        <div class="card-box kpi"><div class="k-val">${num(all.length)}</div><div class="k-lbl">${t('People')}</div></div>
+        <div class="card-box kpi"><div class="k-val">${num(living.length)}</div><div class="k-lbl">${t('Living')}</div></div>
+        <div class="card-box kpi"><div class="k-val">${num(deceased.length)}</div><div class="k-lbl">${t('In memory')}</div></div>
+        <div class="card-box kpi"><div class="k-val">${num(generationCount())}</div><div class="k-lbl">${t('Generations')}</div></div>
+        <div class="card-box kpi"><div class="k-val">${num(couples.size)}</div><div class="k-lbl">${t('Couples')}</div></div>
+        <div class="card-box kpi"><div class="k-val">${num(places.size)}</div><div class="k-lbl">${t('Places')}</div></div>
       </div>
       <div class="stat-grid">
-        <div class="card-box stat-card span2"><h3>Births by decade</h3>${decadeColumns()}<div class="cols-base"></div></div>
-        <div class="card-box stat-card"><h3>Lives</h3><div class="facts-list">
-          ${livingAges[0] ? factRow(livingAges[0][1], 'Oldest living', personLink(livingAges[0][0])) : ''}
-          ${livingAges.length > 1 ? factRow(livingAges[livingAges.length - 1][1], 'Youngest', personLink(livingAges[livingAges.length - 1][0])) : ''}
-          ${lifespans[0] ? factRow(lifespans[0][1], 'Longest life', personLink(lifespans[0][0])) : ''}
-          ${avgLife !== null && lifespans.length > 1 ? factRow(avgLife, 'Average lifespan', `years, across ${plural(lifespans.length, 'person', 'people')} with both dates`) : ''}
-          ${!livingAges.length && !lifespans.length ? '<p class="muted-note">Add birth and death dates to see ages and lifespans.</p>' : ''}
+        <div class="card-box stat-card span2"><h3>${t('Births by decade')}</h3>${decadeColumns()}<div class="cols-base"></div></div>
+        <div class="card-box stat-card"><h3>${t('Lives')}</h3><div class="facts-list">
+          ${livingAges[0] ? factRow(livingAges[0][1], t('Oldest living'), personLink(livingAges[0][0])) : ''}
+          ${livingAges.length > 1 ? factRow(livingAges[livingAges.length - 1][1], t('Youngest'), personLink(livingAges[livingAges.length - 1][0])) : ''}
+          ${lifespans[0] ? factRow(lifespans[0][1], t('Longest life'), personLink(lifespans[0][0])) : ''}
+          ${avgLife !== null && lifespans.length > 1 ? factRow(avgLife, t('Average lifespan'), I18N.gu ? t('years, across {n} with both dates', { n: num(lifespans.length) }) : `years, across ${plural(lifespans.length, 'person', 'people')} with both dates`) : ''}
+          ${!livingAges.length && !lifespans.length ? `<p class="muted-note">${t('Add birth and death dates to see ages and lifespans.')}</p>` : ''}
         </div></div>
-        <div class="card-box stat-card"><h3>Gender</h3>
-          <div class="split">${gKeys.map((k) => `<span title="${gLabels[k]}: ${g[k]}" style="flex:${g[k]};background:var(--${k})"></span>`).join('')}</div>
-          <div class="legend">${gKeys.map((k) => `<span><i style="background:var(--${k})"></i>${gLabels[k]} · ${g[k]} (${pct(g[k], all.length)}%)</span>`).join('')}</div>
+        <div class="card-box stat-card"><h3>${t('Gender')}</h3>
+          <div class="split">${gKeys.map((k) => `<span title="${gLabels[k]}: ${num(g[k])}" style="flex:${g[k]};background:var(--${k})"></span>`).join('')}</div>
+          <div class="legend">${gKeys.map((k) => `<span><i style="background:var(--${k})"></i>${gLabels[k]} · ${num(`${g[k]} (${pct(g[k], all.length)}%)`)}</span>`).join('')}</div>
         </div>
-        <div class="card-box stat-card"><h3>Family names</h3>${hbars(countBy(all.map((p) => p.birthName || p.lastName)).slice(0, 8), all.length)}</div>
-        <div class="card-box stat-card"><h3>First names</h3>${hbars(countBy(all.map((p) => p.firstName)).slice(0, 8), all.length)}</div>
-        <div class="card-box stat-card"><h3>Birthplaces</h3>${hbars(countBy(all.map((p) => p.birthPlace)).slice(0, 8), all.length)}</div>
-        <div class="card-box stat-card"><h3>How complete is the tree?</h3><div class="progress">${complete
+        <div class="card-box stat-card"><h3>${t('Family names')}</h3>${hbars(countBy(all.map((p) => nameIn(p, p.birthName ? 'birthName' : 'lastName'))).slice(0, 8), all.length)}</div>
+        <div class="card-box stat-card"><h3>${t('First names')}</h3>${hbars(countBy(all.map((p) => nameIn(p, 'firstName'))).slice(0, 8), all.length)}</div>
+        <div class="card-box stat-card"><h3>${t('Birthplaces')}</h3>${hbars(countBy(all.map((p) => placeIn(p.birthPlace))).slice(0, 8), all.length)}</div>
+        <div class="card-box stat-card"><h3>${t('How complete is the tree?')}</h3><div class="progress">${complete
           .map(
-            ([k, n]) => `<div class="prog-row"><div class="pr-top"><span>${k}</span><b>${pct(n, all.length)}%</b></div>
-              <div class="prog-track" title="${n} of ${all.length}"><div class="prog-fill" style="width:${pct(n, all.length)}%"></div></div></div>`,
+            ([k, n]) => `<div class="prog-row"><div class="pr-top"><span>${esc(k)}</span><b>${num(pct(n, all.length))}%</b></div>
+              <div class="prog-track" title="${num(t('{n} of {m}', { n, m: all.length }))}"><div class="prog-fill" style="width:${pct(n, all.length)}%"></div></div></div>`,
           )
           .join('')}</div></div>
       </div>
@@ -325,14 +329,15 @@ function upcomingDates() {
     if (b && b.d) {
       const { when, days } = nextOccurrence(b.m, b.d);
       const n = when.getFullYear() - b.y;
-      if (!p.deceased) items.push({ kind: 'birthday', icon: '🎂', when, days, ids: [p.id], html: `<strong>${esc(fullName(p))}</strong> turns ${n}`, sub: n === 1 ? 'First birthday!' : relToHome(p.id) ? capFirst(relToHome(p.id)) : '' });
-      else if (n > 0) items.push({ kind: 'remember', icon: '🕯️', when, days, ids: [p.id], html: `<strong>${esc(fullName(p))}</strong> was born ${plural(n, 'year')} ago`, sub: `Born ${prettyDate(p.birthDate)}` });
+      const who = `<strong>${esc(fullName(p))}</strong>`;
+      if (!p.deceased) items.push({ kind: 'birthday', icon: '🎂', when, days, ids: [p.id], html: t('{name} turns {n}', { name: who, n: num(n) }), sub: n === 1 ? t('First birthday!') : relToHome(p.id) ? capFirst(relToHome(p.id)) : '' });
+      else if (n > 0) items.push({ kind: 'remember', icon: '🕯️', when, days, ids: [p.id], html: I18N.gu ? t('{name} was born {n} years ago', { name: who, n: num(n) }) : `${who} was born ${plural(n, 'year')} ago`, sub: `${t('Born')} ${prettyDate(p.birthDate)}` });
     }
     const dd = parseDate(p.deathDate);
     if (p.deceased && dd && dd.d) {
       const { when, days } = nextOccurrence(dd.m, dd.d);
       const n = when.getFullYear() - dd.y;
-      if (n > 0) items.push({ kind: 'remember', icon: '🕊️', when, days, ids: [p.id], html: `Remembering <strong>${esc(fullName(p))}</strong>`, sub: `Passed away ${plural(n, 'year')} ago, ${prettyDate(p.deathDate)}` });
+      if (n > 0) items.push({ kind: 'remember', icon: '🕊️', when, days, ids: [p.id], html: t('Remembering {name}', { name: `<strong>${esc(fullName(p))}</strong>` }), sub: I18N.gu ? t('Passed away {n} years ago, {date}', { n: num(n), date: prettyDate(p.deathDate) }) : `Passed away ${plural(n, 'year')} ago, ${prettyDate(p.deathDate)}` });
     }
   }
   const done = new Set();
@@ -349,15 +354,18 @@ function upcomingDates() {
       if (n <= 0) continue;
       items.push({
         kind: 'anniversary', icon: '💍', when, days, ids: [p.id, s],
-        html: `<strong>${esc(shortName(p))} &amp; ${esc(shortName(P(s)))}</strong> — ${ordNum(n)} anniversary`,
-        sub: `${info.type === 'partner' ? 'Together since' : 'Married'} ${prettyDate(info.date)}${info.place ? ` · ${info.place}` : ''}`,
+        html: I18N.gu
+          ? `<strong>${esc(shortName(p))} અને ${esc(shortName(P(s)))}</strong> — લગ્નની ${guOrdinal(n)} વર્ષગાંઠ`
+          : `<strong>${esc(shortName(p))} &amp; ${esc(shortName(P(s)))}</strong> — ${ordNum(n)} anniversary`,
+        sub: `${t(info.type === 'partner' ? 'Together since' : 'Married')} ${prettyDate(info.date)}${info.place ? ` · ${placeIn(info.place)}` : ''}`,
       });
     }
   }
   return items.sort((a, b) => a.days - b.days || a.kind.localeCompare(b.kind));
 }
 
-const whenText = (days) => (days === 0 ? 'Today' : days === 1 ? 'Tomorrow' : days < 7 ? `In ${days} days` : days < 14 ? 'Next week' : `In ${days} days`);
+const whenText = (days) =>
+  days === 0 ? t('Today') : days === 1 ? t('Tomorrow') : days < 7 || days >= 14 ? t('In {n} days', { n: num(days) }) : t('Next week');
 
 Pages.dates = () => {
   const el = $('#page-dates');
@@ -366,7 +374,7 @@ Pages.dates = () => {
   const today = all.filter((it) => it.days === 0);
   const groups = new Map();
   for (const it of shown) {
-    const key = it.when.toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
+    const key = I18N.gu ? `${GU_MONTHS[it.when.getMonth()]} ${guDigits(it.when.getFullYear())}` : it.when.toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(it);
   }
@@ -374,10 +382,10 @@ Pages.dates = () => {
   el.innerHTML = `
     <div class="page-wrap narrow">
       <header class="page-head">
-        <div><h2>Birthdays &amp; anniversaries</h2><p class="sub">The next twelve months, from dates with a known day.</p></div>
-        <div class="seg-sm" id="datesFilter">${seg('all', 'All')}${seg('birthday', 'Birthdays')}${seg('anniversary', 'Anniversaries')}${seg('remember', 'Remembrance')}</div>
+        <div><h2>${esc(t('Birthdays & anniversaries'))}</h2><p class="sub">${t('The next twelve months, from dates with a known day.')}</p></div>
+        <div class="seg-sm" id="datesFilter">${seg('all', t('All'))}${seg('birthday', t('Birthdays'))}${seg('anniversary', t('Anniversaries'))}${seg('remember', t('Remembrance'))}</div>
       </header>
-      ${today.length ? `<div class="today-card"><span class="big">🎉</span><div><h3>Today</h3><p>${today.map((t) => t.html).join(' · ')}</p></div></div>` : ''}
+      ${today.length ? `<div class="today-card"><span class="big">🎉</span><div><h3>${t('Today')}</h3><p>${today.map((t) => t.html).join(' · ')}</p></div></div>` : ''}
       ${
         shown.length
           ? [...groups.entries()]
@@ -385,7 +393,7 @@ Pages.dates = () => {
                 ([month, items]) => `<section class="month-group"><h3>${esc(month)}</h3><ul class="date-list">${items
                   .map(
                     (it) => `<li class="date-item k-${it.kind}${it.days === 0 ? ' is-today' : ''}" data-goto="${esc(it.ids[0])}">
-                      <div class="day-badge"><b>${it.when.getDate()}</b><span>${it.when.toLocaleDateString(undefined, { weekday: 'short' })}</span></div>
+                      <div class="day-badge"><b>${num(it.when.getDate())}</b><span>${I18N.gu ? GU_DOW[it.when.getDay()] : it.when.toLocaleDateString(undefined, { weekday: 'short' })}</span></div>
                       <span class="di-icon">${it.icon}</span>
                       <div class="di-text">${it.html}${it.sub ? `<small>${esc(it.sub)}</small>` : ''}</div>
                       <span class="di-when">${whenText(it.days)}</span>
@@ -394,7 +402,7 @@ Pages.dates = () => {
                   .join('')}</ul></section>`,
               )
               .join('')
-          : `<div class="card-box empty-note">${all.length ? 'Nothing in this category.' : 'Add full birth dates (day, month and year) and wedding dates to see upcoming birthdays and anniversaries here.'}</div>`
+          : `<div class="card-box empty-note">${all.length ? t('Nothing in this category.') : t('Add full birth dates (day, month and year) and wedding dates to see upcoming birthdays and anniversaries here.')}</div>`
       }
     </div>`;
   $('#datesFilter').onclick = (e) => {
@@ -417,7 +425,7 @@ Pages.greet = () => {
     .slice(0, 2)
     .map((it) => `${it.icon} ${it.html.replace(/<[^>]+>/g, '').replace(/&amp;/g, '&')}`)
     .join('  ·  ');
-  setTimeout(() => toast(`Today: ${text}`, '', 6000), 600);
+  setTimeout(() => toast(t('Today: {text}', { text }), '', 6000), 600);
 };
 
 /* =================================================================== Map */
@@ -452,7 +460,7 @@ function mapEntries() {
       const key = [p.id, s].sort().join('+');
       if (info.place && !seenCouples.has(key) && P(s)) {
         seenCouples.add(key);
-        out.push({ place: info.place, kind: 'event', id: p.id, text: `married ${shortName(P(s))}${yearOf(info.date) ? ` ${yearOf(info.date)}` : ''}`, date: info.date, order: 1 });
+        out.push({ place: info.place, kind: 'event', id: p.id, text: `married ${shortNameEn(P(s))}${yearOf(info.date) ? ` ${yearOf(info.date)}` : ''}`, date: info.date, order: 1 });
       }
     }
     if (p.deathPlace) out.push({ place: p.deathPlace, kind: 'death', id: p.id, text: `died${yearOf(p.deathDate) ? ` ${yearOf(p.deathDate)}` : ''}`, date: p.deathDate, order: 2 });
@@ -584,7 +592,7 @@ function drawMap() {
     });
     const rows = list
       .sort((a, b) => (dateKey(a.date) ?? 1e12) - (dateKey(b.date) ?? 1e12))
-      .map((e) => `<li><a data-goto="${esc(e.id)}">${esc(fullName(P(e.id)))}</a> <span class="k">${esc(e.text)}</span></li>`)
+      .map((e) => `<li><a data-goto="${esc(e.id)}">${esc(fullNameEn(P(e.id)))}</a> <span class="k">${esc(e.text)}</span></li>`)
       .join('');
     marker.bindPopup(`<div class="pop"><h4>${esc(place)}</h4><ul>${rows}</ul></div>`, { maxWidth: 300 });
     marker.bindTooltip(`${place} · ${list.length}`, { direction: 'top', offset: [0, -6] });
@@ -602,7 +610,7 @@ function drawMap() {
       const pts = stops.filter((g, i) => i === 0 || g.lat !== stops[i - 1].lat || g.lon !== stops[i - 1].lon).map((g) => [g.lat, g.lon]);
       if (pts.length < 2) continue;
       L.polyline(pts, { color: cssVar(`var(--${p.gender || 'unknown'})`), weight: 2.5, opacity: 0.65, dashArray: '6 6' })
-        .bindTooltip(fullName(p), { sticky: true })
+        .bindTooltip(fullNameEn(p), { sticky: true })
         .addTo(mapState.layer);
     }
   }

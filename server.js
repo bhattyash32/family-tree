@@ -32,6 +32,12 @@ const TEXT_FIELDS = {
   deathPlace: 200,
   occupation: 200,
   notes: 20000,
+  // the same details written in Gujarati (shown when the app is switched to Gujarati)
+  firstNameGu: 100,
+  lastNameGu: 100,
+  birthNameGu: 100,
+  nicknameGu: 100,
+  occupationGu: 200,
 };
 const GENDERS = ['male', 'female', 'other', ''];
 const PARTNER_TYPES = ['married', 'partner', 'engaged', 'divorced', 'separated'];
@@ -274,6 +280,18 @@ function syncSpouses(id, before, after, info = {}) {
   }
 }
 
+/** { "Surat": "સુરત", ... } — Gujarati spellings of place names */
+function cleanPlacesGu(raw) {
+  const out = {};
+  if (!isObj(raw)) return out;
+  for (const [k, v] of Object.entries(raw).slice(0, 5000)) {
+    const key = str(k, 200);
+    const val = str(v, 200);
+    if (key && val) out[key] = val;
+  }
+  return out;
+}
+
 function normalizeDb(raw) {
   if (!raw || typeof raw !== 'object') throw new Error('Not a family tree file');
   const list = Array.isArray(raw.people) ? raw.people : Object.values(raw.people || {});
@@ -321,6 +339,7 @@ function normalizeDb(raw) {
     }
     const home = raw.settings && raw.settings.homeId;
     next.settings.homeId = exists(home) ? home : null;
+    next.settings.placesGu = cleanPlacesGu(raw.settings && raw.settings.placesGu);
   } catch (err) {
     db = prev;
     throw err;
@@ -419,6 +438,7 @@ async function api(req, res, pathname) {
   if (parts[1] === 'settings' && method === 'PUT') {
     const body = await readBody(req);
     if ('homeId' in body) db.settings.homeId = exists(body.homeId) ? body.homeId : null;
+    if ('placesGu' in body) db.settings.placesGu = cleanPlacesGu(body.placesGu);
     await save();
     return send(res, 200, snapshot());
   }
