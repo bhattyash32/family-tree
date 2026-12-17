@@ -100,3 +100,9 @@ node server.js   # Node 18+; data goes to ./data
 - `public/`: the web app (`app.js` tree and forms, `relate.js` relationship names,
   `views.js` list/map/dates/stats pages, `exporter.js` image export and print)
 - `data/`: your tree (`family.json`), cached map lookups (`geocache.json`) and pre-import backups
+
+## License
+
+[MIT](LICENSE): free to use, change and share, including commercially, as long as the
+copyright notice is kept. The map uses [Leaflet](https://leafletjs.com) (BSD 2-Clause),
+installed from npm, and map data © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors.
