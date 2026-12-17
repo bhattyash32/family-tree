@@ -262,7 +262,9 @@ button { font: inherit; color: inherit; cursor: pointer; }
   box-shadow: inset 0 0 0 2px var(--c-soft), 0 0 0 2px var(--card), 0 0 0 3.5px var(--c);
 }
 .avatar img { width: 100%; height: 100%; border-radius: 50%; object-fit: cover; }
-.avatar .av-art, .mini .av-art { width: 100%; height: 100%; display: block; border-radius: 50%; }
+.avatar .av-art, .mini .av-art { width: 100%; height: 100%; display: block; border-radius: 50%; fill: initial; stroke: none; stroke-width: 1; }
+/* the app-wide icon style (outline in currentColor) must not paint over the drawing */
+.av-art * { stroke-linecap: butt; stroke-linejoin: miter; }
 .info { min-width: 0; flex: 1; }
 .name {
   font-family: var(--serif); font-size: 15.5px; font-weight: 600; color: var(--ink); line-height: 1.2;
