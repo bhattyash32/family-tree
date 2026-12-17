@@ -1,0 +1,295 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Family Tree</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml" />
+  <script>
+    // apply the saved (or system) theme before first paint to avoid a flash
+    (function () {
+      var t = null;
+      try { t = localStorage.getItem('ft-theme'); } catch (e) {}
+      if (t !== 'light' && t !== 'dark') t = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+      document.documentElement.dataset.theme = t;
+    })();
+  </script>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
+        <circle cx="16" cy="11" r="9" fill="currentColor" opacity=".18"/>
+        <circle cx="10" cy="10" r="5" fill="currentColor" opacity=".55"/>
+        <circle cx="22" cy="10" r="5" fill="currentColor" opacity=".55"/>
+        <circle cx="16" cy="6" r="5" fill="currentColor" opacity=".8"/>
+        <path d="M16 13v15M16 19l-5-4M16 22l5-4" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" fill="none"/>
+      </svg>
+      <div>
+        <h1>Family Tree</h1>
+        <span class="count" id="count"></span>
+      </div>
+    </div>
+
+    <nav class="tabs" id="tabs" aria-label="Views">
+      <button data-page="tree" class="on" title="Tree">
+        <svg viewBox="0 0 24 24"><circle cx="12" cy="5" r="2.5"/><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M12 7.5v4M6 15.5V12h12v3.5"/></svg><span>Tree</span>
+      </button>
+      <button data-page="list" title="People list">
+        <svg viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1.2"/><circle cx="4.5" cy="12" r="1.2"/><circle cx="4.5" cy="18" r="1.2"/></svg><span>People</span>
+      </button>
+      <button data-page="map" title="Map">
+        <svg viewBox="0 0 24 24"><path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.4"/></svg><span>Map</span>
+      </button>
+      <button data-page="dates" title="Birthdays & anniversaries">
+        <svg viewBox="0 0 24 24"><path d="M4 21h16v-8H4z"/><path d="M4 16c2.5 1.5 5.5 1.5 8 0s5.5-1.5 8 0"/><path d="M12 13V9M8 13v-3M16 13v-3"/><path d="M12 6.5c.8-.6.8-1.8 0-3-.8 1.2-.8 2.4 0 3z"/></svg><span>Dates</span>
+      </button>
+      <button data-page="stats" title="Family statistics">
+        <svg viewBox="0 0 24 24"><path d="M5 20V11M12 20V5M19 20v-6"/></svg><span>Stats</span>
+      </button>
+    </nav>
+
+    <div class="search">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      <input id="search" type="search" placeholder="Search family…" autocomplete="off" />
+      <div class="search-results" id="searchResults" hidden></div>
+    </div>
+
+    <div class="top-actions">
+      <button class="btn ghost icon-only" id="homeBtn" title="Go to home person">
+        <svg viewBox="0 0 24 24"><path d="M3 11 12 4l9 7"/><path d="M5 10v10h14V10"/></svg>
+      </button>
+      <button class="btn ghost theme-toggle" id="themeBtn" title="Switch to dark mode" aria-label="Toggle dark mode">
+        <svg class="moon" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg>
+        <svg class="sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
+      </button>
+      <div class="menu-wrap">
+        <button class="btn ghost icon-only" id="menuBtn" title="More">
+          <svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="19" cy="12" r="1.4"/></svg>
+        </button>
+        <div class="menu" id="menu" hidden>
+          <button id="relateBtn"><svg viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg>How are we related?</button>
+          <div class="menu-sep">Picture of the tree</div>
+          <button id="exportPng"><svg viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><circle cx="9" cy="10" r="1.8"/><path d="m4 18 5-5 4 4 3-3 4 4"/></svg>Download as image (PNG)</button>
+          <button id="exportSvg"><svg viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>Download as vector (SVG)</button>
+          <button id="printTree"><svg viewBox="0 0 24 24"><path d="M7 9V4h10v5M7 17H5a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-2"/><path d="M7 14h10v6H7z"/></svg>Print / save as PDF</button>
+          <div class="menu-sep">Data</div>
+          <a href="/api/export" download><svg viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>Export backup (JSON)</a>
+          <a href="/api/export.ged" download><svg viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>Export GEDCOM (.ged)</a>
+          <button id="importBtn"><svg viewBox="0 0 24 24"><path d="M12 15V4M7 9l5-5 5 5M5 20h14"/></svg>Import backup or GEDCOM…</button>
+          <div class="menu-sep"></div>
+          <button id="fitBtn2"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>Fit tree to screen</button>
+        </div>
+      </div>
+      <button class="btn primary" id="addBtn">
+        <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+        <span>Add person</span>
+      </button>
+    </div>
+  </header>
+
+  <main id="viewport" class="viewport">
+    <div id="world" class="world">
+      <svg id="links" class="links"></svg>
+      <div id="cards"></div>
+    </div>
+
+    <section class="empty" id="empty" hidden>
+      <svg viewBox="0 0 200 160" class="empty-art" aria-hidden="true">
+        <defs>
+          <linearGradient id="g1" x1="0" x2="0" y1="0" y2="1">
+            <stop offset="0" stop-color="#6fae8f"/><stop offset="1" stop-color="#2f6b57"/>
+          </linearGradient>
+        </defs>
+        <ellipse cx="100" cy="150" rx="70" ry="6" fill="#000" opacity=".06"/>
+        <path d="M100 150V88M100 112l-22-18M100 102l20-16" stroke="#8a6a48" stroke-width="7" stroke-linecap="round" fill="none"/>
+        <circle cx="100" cy="62" r="40" fill="url(#g1)" opacity=".95"/>
+        <circle cx="66" cy="78" r="26" fill="url(#g1)" opacity=".85"/>
+        <circle cx="136" cy="76" r="28" fill="url(#g1)" opacity=".85"/>
+        <circle cx="86" cy="52" r="6" fill="#f4d78a"/><circle cx="122" cy="62" r="6" fill="#f2a7b8"/>
+        <circle cx="70" cy="82" r="5" fill="#a9c6f0"/><circle cx="140" cy="84" r="5" fill="#f4d78a"/>
+        <circle cx="104" cy="36" r="5" fill="#f2a7b8"/>
+      </svg>
+      <h2>Plant your family tree</h2>
+      <p>Start with yourself, then grow outward — add parents, grandparents, partners, children and cousins. Click any person to see their story.</p>
+      <button class="btn primary lg" id="emptyAdd">
+        <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+        Add the first person
+      </button>
+      <button class="btn link" id="emptyImport">or import a backup or GEDCOM file</button>
+    </section>
+
+    <div class="dock left" id="genDock">
+      <div class="stepper" title="How many generations of ancestors to show">
+        <span class="lbl">Ancestors</span>
+        <button data-step="up" data-d="-1" aria-label="Fewer ancestor generations">−</button>
+        <output id="upVal">3</output>
+        <button data-step="up" data-d="1" aria-label="More ancestor generations">+</button>
+      </div>
+      <div class="stepper" title="How many generations of descendants to show">
+        <span class="lbl">Descendants</span>
+        <button data-step="down" data-d="-1" aria-label="Fewer descendant generations">−</button>
+        <output id="downVal">3</output>
+        <button data-step="down" data-d="1" aria-label="More descendant generations">+</button>
+      </div>
+      <button class="toggle-pill" id="extBtn" aria-pressed="true" title="Show aunts, uncles, cousins and in-laws">
+        <span class="switch"></span><span class="lbl">Extended</span>
+      </button>
+    </div>
+
+    <div class="dock right">
+      <button id="zoomIn" title="Zoom in"><svg viewBox="0 0 24 24"><path d="M12 6v12M6 12h12"/></svg></button>
+      <button id="zoomOut" title="Zoom out"><svg viewBox="0 0 24 24"><path d="M6 12h12"/></svg></button>
+      <button id="fitBtn" title="Fit to screen"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+      <button id="centerBtn" title="Center on selected person"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg></button>
+    </div>
+  </main>
+
+  <!-- Other pages (rendered by views.js) -->
+  <section class="view-page" id="page-list" hidden></section>
+  <section class="view-page map-page" id="page-map" hidden></section>
+  <section class="view-page" id="page-dates" hidden></section>
+  <section class="view-page" id="page-stats" hidden></section>
+
+  <!-- Details drawer -->
+  <aside class="panel" id="panel" aria-hidden="true">
+    <button class="icon-btn close" id="panelClose" aria-label="Close details">
+      <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg>
+    </button>
+    <div id="panelBody"></div>
+  </aside>
+
+  <!-- Edit / create modal -->
+  <div class="modal-backdrop" id="modal" hidden>
+    <form class="modal wide" id="personForm" novalidate>
+      <header>
+        <h2 id="formTitle">Add person</h2>
+        <button type="button" class="icon-btn" data-close aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+      </header>
+      <div class="modal-body">
+        <div class="photo-row">
+          <label class="photo-drop" id="photoDrop" title="Upload a photo">
+            <img id="photoPreview" alt="" hidden />
+            <span class="photo-ph" id="photoPh">
+              <svg viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>
+              Photo
+            </span>
+            <input type="file" id="photoInput" accept="image/*" hidden />
+          </label>
+          <div class="photo-side">
+            <div class="grid2">
+              <label class="field"><span>First name</span><input name="firstName" autocomplete="off" /></label>
+              <label class="field"><span>Last name</span><input name="lastName" autocomplete="off" /></label>
+              <label class="field"><span>Birth surname <em>(if different)</em></span><input name="birthName" autocomplete="off" /></label>
+              <label class="field"><span>Nickname</span><input name="nickname" autocomplete="off" /></label>
+            </div>
+            <button type="button" class="btn link sm" id="photoRemove" hidden>Remove photo</button>
+          </div>
+        </div>
+
+        <div class="field">
+          <span>Gender</span>
+          <div class="seg" id="genderSeg">
+            <label><input type="radio" name="gender" value="male" /><span>Male</span></label>
+            <label><input type="radio" name="gender" value="female" /><span>Female</span></label>
+            <label><input type="radio" name="gender" value="other" /><span>Other</span></label>
+            <label><input type="radio" name="gender" value="" /><span>Unknown</span></label>
+          </div>
+        </div>
+
+        <div class="grid2">
+          <div class="field"><span>Born</span>
+            <div class="date-field" data-placeholder="Pick a birth date"><input type="hidden" name="birthDate" /></div>
+          </div>
+          <label class="field"><span>Birthplace</span><input name="birthPlace" placeholder="Town, country" autocomplete="off" /></label>
+        </div>
+
+        <label class="check"><input type="checkbox" name="deceased" id="deceasedBox" /><span>This person has passed away</span></label>
+        <div class="grid2" id="deathFields" hidden>
+          <div class="field"><span>Died</span>
+            <div class="date-field" data-placeholder="Pick a date"><input type="hidden" name="deathDate" /></div>
+          </div>
+          <label class="field"><span>Place of death</span><input name="deathPlace" autocomplete="off" /></label>
+        </div>
+
+        <label class="field"><span>Occupation</span><input name="occupation" placeholder="e.g. Teacher, farmer, engineer" autocomplete="off" /></label>
+        <label class="field"><span>Notes &amp; stories</span><textarea name="notes" rows="4" placeholder="Memories, anecdotes, where they lived, anything worth remembering…"></textarea></label>
+
+        <fieldset class="relations">
+          <legend>Parents</legend>
+          <div class="grid2">
+            <div class="field"><span>Parent</span>
+              <div class="parent-pick"><select name="parent1"></select><select name="parent1Type" class="type-select" aria-label="Type of parent">
+                <option value="birth">Birth</option><option value="adoptive">Adoptive</option><option value="step">Step</option><option value="foster">Foster</option></select></div>
+            </div>
+            <div class="field"><span>Parent</span>
+              <div class="parent-pick"><select name="parent2"></select><select name="parent2Type" class="type-select" aria-label="Type of parent">
+                <option value="birth">Birth</option><option value="adoptive">Adoptive</option><option value="step">Step</option><option value="foster">Foster</option></select></div>
+            </div>
+          </div>
+        </fieldset>
+
+        <fieldset class="relations">
+          <legend>Partners &amp; marriages</legend>
+          <div id="partnerRows" class="partner-rows"></div>
+          <select id="spouseAdd" aria-label="Link a partner"></select>
+        </fieldset>
+
+        <fieldset class="relations">
+          <legend>Life events</legend>
+          <div id="eventRows" class="event-rows"></div>
+          <button type="button" class="btn outline sm add-event" id="addEvent">
+            <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>Add life event
+          </button>
+        </fieldset>
+        <p class="form-error" id="formError" hidden></p>
+      </div>
+      <footer>
+        <button type="button" class="btn ghost" data-close>Cancel</button>
+        <button type="submit" class="btn primary" id="saveBtn">Save</button>
+      </footer>
+    </form>
+  </div>
+
+  <!-- How are we related? -->
+  <div class="modal-backdrop" id="relModal" hidden>
+    <div class="modal rel-modal">
+      <header>
+        <h2>How are we related?</h2>
+        <button type="button" class="icon-btn" id="relClose" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+      </header>
+      <div class="modal-body">
+        <div class="rel-pickers">
+          <label class="field"><span>From</span><select id="relA"></select></label>
+          <button type="button" class="icon-btn" id="relSwap" title="Swap"><svg viewBox="0 0 24 24"><path d="M7 7h13l-4-4M17 17H4l4 4"/></svg></button>
+          <label class="field"><span>To</span><select id="relB"></select></label>
+        </div>
+        <div id="relResult"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Confirm dialog -->
+  <div class="modal-backdrop" id="confirm" hidden>
+    <div class="modal small">
+      <div class="modal-body">
+        <h2 id="confirmTitle"></h2>
+        <p id="confirmText"></p>
+      </div>
+      <footer>
+        <button type="button" class="btn ghost" id="confirmNo">Cancel</button>
+        <button type="button" class="btn danger" id="confirmYes">Confirm</button>
+      </footer>
+    </div>
+  </div>
+
+  <input type="file" id="importInput" accept="application/json,.json,.ged,.gedcom" hidden />
+  <div class="toasts" id="toasts"></div>
+
+  <script src="relate.js"></script>
+  <script src="app.js"></script>
+  <script src="exporter.js"></script>
+  <script src="views.js"></script>
+</body>
+</html>

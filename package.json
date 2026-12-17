@@ -1,0 +1,16 @@
+{
+  "name": "family-tree",
+  "version": "1.0.0",
+  "private": true,
+  "description": "A self-hosted family tree with a friendly, interactive tree view.",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "leaflet": "^1.9.4"
+  }
+}

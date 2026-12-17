@@ -1,0 +1,6 @@
+# your family's data: names, dates, photos. Never commit it.
+data/
+
+node_modules/
+.DS_Store
+*.log

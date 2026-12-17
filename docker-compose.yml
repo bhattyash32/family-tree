@@ -1,0 +1,14 @@
+name: family-tree
+
+services:
+  family-tree:
+    build: .
+    image: family-tree:latest
+    container_name: family-tree
+    ports:
+      - "8080:3000"
+    volumes:
+      - ./data:/data   # your tree lives in the project's data folder
+    environment:
+      - GEOCODING=on   # "off" stops sending place names to OpenStreetMap for the map
+    restart: unless-stopped
